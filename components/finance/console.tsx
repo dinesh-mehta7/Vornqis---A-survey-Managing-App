@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Pencil, X } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, Select, Skeleton, Toast } from "@/components/ui";
 import { saveProject, useStore } from "@/lib/store";
 import type { Notice, PaymentStatus, Project } from "@/lib/types";
@@ -33,13 +34,17 @@ export function MoneyTrackConsole() {
     return true;
   }
   async function saveSalary(e: Employee, amount: number, frequency: string) {
-    if (!await post({ kind: "salary", userId: e.id, amount, frequency })) return;
+    if (!Number.isFinite(amount) || amount < 0) return false;
+    if (!await post({ kind: "salary", userId: e.id, amount, frequency })) return false;
     await load();
     setNotice({ tone: "success", title: "Salary saved", body: `${e.name} · ${money(amount)} / ${frequency.toLowerCase()}` });
+    return true;
   }
-  async function saveRevenue(p: Project, amount: number) {
-    const r = await saveProject({ ...p, paymentAmount: amount });
-    setNotice(r.ok ? { tone: "success", title: "Survey amount saved", body: `${p.id} · ${money(amount)}` } : { tone: "danger", title: "Could not save", body: r.error ?? "Check the amount and try again." });
+  async function saveRevenue(p: Project, amount: number, paymentStatus: PaymentStatus, expectedPaymentDate: string) {
+    if (!Number.isFinite(amount) || amount < 0) return false;
+    const r = await saveProject({ ...p, paymentAmount: amount, paymentStatus, expectedPaymentDate });
+    setNotice(r.ok ? { tone: "success", title: "Survey payment saved", body: `${p.id} · ${money(amount)} · ${paymentStatus}` } : { tone: "danger", title: "Could not save", body: r.error ?? "Check the amount and try again." });
+    return r.ok;
   }
   async function addExpense(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true);
@@ -76,7 +81,7 @@ export function MoneyTrackConsole() {
     <Card className="overflow-hidden">
       <CardHeader title="Survey payments" hint="Set the amount due for each project. Payment status and expected date are shared with the dashboard and Excel export." />
       {loading ? <div className="space-y-3 p-4"><Skeleton className="h-8" /><Skeleton className="h-8" /></div> : projects.length ? <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
-        <thead className="border-b bg-muted text-muted-foreground"><tr>{["Project", "Client", "Survey amount (INR)", "Payment", "Expected date"].map((h) => <th key={h} className="px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">{h}</th>)}</tr></thead>
+        <thead className="border-b bg-muted text-muted-foreground"><tr>{["Project", "Client", "Survey amount (INR)", "Payment", "Expected date", ""].map((h, i) => <th key={`${h}-${i}`} className="px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">{h}</th>)}</tr></thead>
         <tbody className="divide-y">{projects.map((p) => <SurveyMoneyRow key={p.id} project={p} onSave={saveRevenue} />)}</tbody>
       </table></div> : <p className="p-8 text-center text-sm text-muted-foreground">No surveys to track yet.</p>}
     </Card>
@@ -112,26 +117,61 @@ export function MoneyTrackConsole() {
   </div>;
 }
 
-function SurveyMoneyRow({ project, onSave }: { project: Project; onSave: (p: Project, amount: number) => Promise<void> }) {
+function SurveyMoneyRow({ project, onSave }: { project: Project; onSave: (p: Project, amount: number, status: PaymentStatus, expectedDate: string) => Promise<boolean> }) {
   const [amount, setAmount] = useState(String(project.paymentAmount ?? 0));
-  useEffect(() => setAmount(String(project.paymentAmount ?? 0)), [project.paymentAmount]);
+  const [status, setStatus] = useState<PaymentStatus>(project.paymentStatus ?? "Pending");
+  const [expectedDate, setExpectedDate] = useState(project.expectedPaymentDate ?? "");
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setAmount(String(project.paymentAmount ?? 0));
+    setStatus(project.paymentStatus ?? "Pending");
+    setExpectedDate(project.expectedPaymentDate ?? "");
+  }, [project.paymentAmount, project.paymentStatus, project.expectedPaymentDate]);
+  const cancel = () => {
+    setAmount(String(project.paymentAmount ?? 0));
+    setStatus(project.paymentStatus ?? "Pending");
+    setExpectedDate(project.expectedPaymentDate ?? "");
+    setEditing(false);
+  };
+  const save = async () => {
+    setBusy(true);
+    const saved = await onSave(project, Number(amount), status, expectedDate);
+    setBusy(false);
+    if (saved) setEditing(false);
+  };
   return <tr className="hover:bg-muted/40">
     <td className="px-3 py-3"><p className="font-mono font-semibold text-primary">{project.id}</p><p className="max-w-[260px] truncate font-medium" title={project.name}>{project.name}</p></td>
     <td className="max-w-[180px] truncate px-3 py-3 text-muted-foreground" title={project.client}>{project.client}</td>
-    <td className="px-3 py-3"><Input aria-label={`${project.id} survey amount`} className="h-7 w-36" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} onBlur={() => { const n = Number(amount); if (Number.isFinite(n) && n >= 0 && n !== project.paymentAmount) void onSave(project, n); }} /></td>
-    <td className="px-3 py-3"><Badge tone={project.paymentStatus === "Done" ? "success" : "warning"}>{project.paymentStatus}</Badge></td>
-    <td className="px-3 py-3 font-mono text-muted-foreground">{project.expectedPaymentDate || "—"}</td>
+    <td className="px-3 py-3">{editing ? <Input aria-label={`${project.id} survey amount`} className="h-7 w-36" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /> : <span className="tabular">{money(project.paymentAmount ?? 0)}</span>}</td>
+    <td className="px-3 py-3">{editing ? <Select aria-label={`${project.id} payment status`} className="h-7 w-28" value={status} onChange={(e) => setStatus(e.target.value as PaymentStatus)}><option>Pending</option><option>Done</option></Select> : <Badge tone={project.paymentStatus === "Done" ? "success" : "warning"}>{project.paymentStatus ?? "Pending"}</Badge>}</td>
+    <td className="px-3 py-3">{editing ? <Input aria-label={`${project.id} expected payment date`} className="h-7 w-36" type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} /> : <span className="font-mono text-muted-foreground">{project.expectedPaymentDate || "—"}</span>}</td>
+    <td className="px-3 py-3 text-right"><div className="flex justify-end gap-1">{editing ? <>
+      <Button size="icon" variant="ghost" className="h-7 w-7 text-success" disabled={busy || !amount} onClick={() => void save()} aria-label={`Save ${project.id} payment`} title="Save changes">{busy ? <span className="text-[10px]">…</span> : <Check className="h-4 w-4" />}</Button>
+      <Button size="icon" variant="ghost" className="h-7 w-7" disabled={busy} onClick={cancel} aria-label="Cancel payment edit" title="Cancel"><X className="h-4 w-4" /></Button>
+    </> : <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditing(true)} aria-label={`Edit ${project.id} payment`} title="Edit payment"><Pencil className="h-3.5 w-3.5" /></Button>}</div></td>
   </tr>;
 }
 
-function SalaryRow({ employee, onSave }: { employee: Employee; onSave: (e: Employee, amount: number, frequency: string) => Promise<void> }) {
+function SalaryRow({ employee, onSave }: { employee: Employee; onSave: (e: Employee, amount: number, frequency: string) => Promise<boolean> }) {
   const [amount, setAmount] = useState(String(employee.salary));
   const [frequency, setFrequency] = useState(employee.frequency);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   useEffect(() => { setAmount(String(employee.salary)); setFrequency(employee.frequency); }, [employee.salary, employee.frequency]);
+  const cancel = () => { setAmount(String(employee.salary)); setFrequency(employee.frequency); setEditing(false); };
+  const save = async () => {
+    setBusy(true);
+    const saved = await onSave(employee, Number(amount), frequency);
+    setBusy(false);
+    if (saved) setEditing(false);
+  };
   return <tr className="hover:bg-muted/40"><td className="px-3 py-3 font-semibold">{employee.name}</td><td className="px-3 py-3 text-muted-foreground">{employee.email}{!employee.active && " · deactivated"}</td>
-    <td className="px-3 py-3"><Input aria-label={`${employee.name} salary`} className="h-7 w-36" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></td>
-    <td className="px-3 py-3"><Select aria-label={`${employee.name} pay frequency`} className="h-7 w-32" value={frequency} onChange={(e) => setFrequency(e.target.value)}><option>Weekly</option><option>Monthly</option><option>Quarterly</option><option>Yearly</option></Select></td>
-    <td className="px-3 py-3 text-right"><Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); await onSave(employee, Number(amount), frequency); setBusy(false); }}>{busy ? "Saving…" : "Save"}</Button></td>
+    <td className="px-3 py-3">{editing ? <Input aria-label={`${employee.name} salary`} autoFocus className="h-7 w-36" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /> : <span className="tabular">{money(employee.salary)}</span>}</td>
+    <td className="px-3 py-3">{editing ? <Select aria-label={`${employee.name} pay frequency`} className="h-7 w-32" value={frequency} onChange={(e) => setFrequency(e.target.value)}><option>Weekly</option><option>Monthly</option><option>Quarterly</option><option>Yearly</option></Select> : employee.frequency}</td>
+    <td className="px-3 py-3 text-right"><div className="flex justify-end gap-1">{editing ? <>
+      <Button size="icon" variant="ghost" className="h-7 w-7 text-success" disabled={busy || !amount} onClick={() => void save()} aria-label={`Save ${employee.name} salary`} title="Save changes">{busy ? <span className="text-[10px]">…</span> : <Check className="h-4 w-4" />}</Button>
+      <Button size="icon" variant="ghost" className="h-7 w-7" disabled={busy} onClick={cancel} aria-label="Cancel salary edit" title="Cancel"><X className="h-4 w-4" /></Button>
+    </> : <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditing(true)} aria-label={`Edit ${employee.name} salary`} title="Edit salary"><Pencil className="h-3.5 w-3.5" /></Button>}</div></td>
   </tr>;
 }
