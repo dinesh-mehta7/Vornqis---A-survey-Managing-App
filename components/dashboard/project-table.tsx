@@ -30,15 +30,16 @@ export function ProjectTable({ list, total, formula, sort, stats, onSort, onLink
     <Card className="overflow-hidden">
       <CardHeader title="Projects" action={<span className="text-xs text-muted-foreground">Showing {list.length} of {total}</span>} />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1700px] table-fixed whitespace-nowrap text-left text-xs">
+        <table className="w-full min-w-[1800px] table-fixed whitespace-nowrap text-left text-xs">
           <colgroup>
-            <col style={{ width: "10%" }} /><col style={{ width: "8%" }} /><col style={{ width: "7%" }} /><col style={{ width: "14%" }} />
+            <col style={{ width: "6%" }} /><col style={{ width: "10%" }} /><col style={{ width: "8%" }} /><col style={{ width: "7%" }} /><col style={{ width: "13%" }} />
             <col style={{ width: "8%" }} /><col style={{ width: "7%" }} /><col style={{ width: "7%" }} /><col style={{ width: "6%" }} />
-            <col style={{ width: "5%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: "10%" }} />
+            <col style={{ width: "4%" }} /><col style={{ width: "8%" }} /><col style={{ width: "8%" }} /><col style={{ width: "8%" }} />
           </colgroup>
           <thead className="border-b bg-muted text-muted-foreground">
             <tr>
-              <Th k="id">Project</Th>
+              <Th k="id">Survey ID</Th>
+              <th scope="col" className="px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">Survey name</th>
               <th scope="col" className="px-2 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">Client</th>
               <th scope="col" className="px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">Status</th>
               <th scope="col" className="px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">Tracking</th>
@@ -50,15 +51,14 @@ export function ProjectTable({ list, total, formula, sort, stats, onSort, onLink
             </tr>
           </thead>
           <tbody className="divide-y">
-            {list.length === 0 && <tr><td colSpan={12} className="px-4 py-10 text-center text-sm text-muted-foreground">{total === 0 ? "No projects yet." : "No projects match these filters."}</td></tr>}
+            {list.length === 0 && <tr><td colSpan={13} className="px-4 py-10 text-center text-sm text-muted-foreground">{total === 0 ? "No projects yet." : "No projects match these filters."}</td></tr>}
             {list.map((p) => {
               const ir = irOf(p, formula);
               const hasIr = p.completes + p.terminates > 0;
               return (
                 <tr key={p.id} className="hover:bg-muted/50">
-                  <td className="whitespace-nowrap px-3 py-3.5">
-                    <span className="font-mono font-medium text-primary">{p.id}</span> <span className="font-semibold">{p.name}</span>
-                  </td>
+                  <td className="whitespace-nowrap px-3 py-3.5 font-mono font-medium text-primary">{p.id}</td>
+                  <td className="whitespace-nowrap px-3 py-3.5 font-semibold">{p.name}</td>
                   <td className="whitespace-nowrap px-3 py-3.5 text-muted-foreground">{p.client}</td>
                   <td className="px-3 py-3.5"><StatusBadge status={p.status} /></td>
                   <td className="whitespace-nowrap px-3 py-3.5">
