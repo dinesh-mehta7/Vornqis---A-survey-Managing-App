@@ -1,18 +1,21 @@
 import { redirect } from "next/navigation";
+import Image from "next/image";
 import { userFromCookies } from "@/lib/server/auth";
 import { LoginForm } from "./form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sign in · Vornqis" };
+export const metadata = { title: "Sign in · VORNQIS" };
 
 export default async function LoginPage() {
   if (await userFromCookies()) redirect("/");
   return (
     <main className="route-enter flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center justify-center gap-2 text-base font-semibold tracking-tight">
-          <span className="flex h-7 w-7 items-center justify-center rounded-[3px] border border-foreground/30 text-[10.5px] font-semibold tracking-wider">VQ</span>
-          Vornqis
+        <div className="mb-6 flex items-center justify-center gap-2.5 text-[15px] font-semibold tracking-[0.12em]">
+          <span className="flex h-8 w-9 items-center justify-center rounded-[4px] bg-[#001b43]">
+            <Image src="/vornqis-mark.png" alt="" width={34} height={27} className="h-[27px] w-[34px] object-contain" priority />
+          </span>
+          VORNQIS
         </div>
         <div className="ui-card rounded-lg border bg-card p-6 shadow-sm">
           <h1 className="text-[14px] font-semibold">Sign in</h1>

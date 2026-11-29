@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "Vornqis", description: "Fieldwork dashboard and live respondent monitoring." };
+export const metadata: Metadata = { title: "VORNQIS", description: "Fieldwork dashboard and live respondent monitoring." };
 
 // Sets the saved theme before first paint so there is no flash.
 const THEME_BOOT = `try{var t=localStorage.getItem("surveyhub.theme");if(t==="light"||t==="black")document.documentElement.setAttribute("data-theme",t)}catch(e){}`;

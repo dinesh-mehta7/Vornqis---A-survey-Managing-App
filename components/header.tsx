@@ -1,6 +1,7 @@
 "use client";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Activity, LayoutDashboard, ListChecks, Menu, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, Users, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -59,9 +60,11 @@ export function Sidebar({ open, onClose, folded, onToggleFold }: { open: boolean
         </button>}
         <div className={cn("flex min-h-0 flex-1 flex-col", rail && "lg:hidden")}>
           <div className="flex h-14 items-center justify-between px-5">
-            <Link href="/" onClick={onClose} aria-label="Home" className="flex items-center gap-2.5">
-              <span className="flex h-7 w-7 items-center justify-center rounded-[3px] border border-gold/70 text-[10px] font-semibold tracking-wider text-gold">VQ</span>
-              <span className="font-display text-xl font-semibold tracking-wide">Vornqis</span>
+            <Link href="/" onClick={onClose} aria-label="VORNQIS home" className="flex items-center gap-2.5">
+              <span className="flex h-8 w-9 shrink-0 items-center justify-center rounded-[4px] bg-[#001b43]">
+                <Image src="/vornqis-mark.png" alt="" width={34} height={27} className="h-[27px] w-[34px] object-contain" priority />
+              </span>
+              <span className="text-[15px] font-semibold tracking-[0.12em]">VORNQIS</span>
             </Link>
             <span aria-label={connected ? "Live updates connected" : "Reconnecting"} title={connected ? "Live updates connected" : "Reconnecting"}
               className={cn("ml-auto mr-2 h-2 w-2 shrink-0 rounded-full", connected ? "live-dot bg-st-complete" : "bg-st-dropped")} />

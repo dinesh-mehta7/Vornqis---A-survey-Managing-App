@@ -150,7 +150,7 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
         {b.base && isLocal(b.base) && (
           <p className="flex gap-2 rounded border border-warning/40 bg-warning/10 p-2.5 text-xs text-warning">
             <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-            These URLs point to {b.base}, which the company&apos;s survey platform cannot reach. Open Vornqis on its public address, set <Code>APP_URL</Code> on the server, or type the public address above.
+            These URLs point to {b.base}, which the company&apos;s survey platform cannot reach. Open VORNQIS on its public address, set <Code>APP_URL</Code> on the server, or type the public address above.
           </p>
         )}
 

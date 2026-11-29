@@ -49,7 +49,7 @@ export function Fieldwork() {
   const projectNames = useMemo(() => Object.fromEntries(fieldwork.map((p) => [p.id, p.name])), [fieldwork]);
 
   if (error && !ready) return (
-    <Card className="p-8 text-center text-[12px] text-muted-foreground">Cannot reach the Vornqis server. Check that it is running, then reload.</Card>
+    <Card className="p-8 text-center text-[12px] text-muted-foreground">Cannot reach the VORNQIS server. Check that it is running, then reload.</Card>
   );
   if (!ready) return (
     <div className="space-y-4">
