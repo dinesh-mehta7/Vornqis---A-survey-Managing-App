@@ -24,6 +24,7 @@ async function handle(req: Request, ctx: { params: Promise<{ pid: string }> }) {
 
   if (!project) return html("This link is not valid", "Please contact the person who sent you the survey.", false, 404);
   if (project.approval !== "APPROVED" && !prefetch) return html("Survey not open yet", "This survey is not open yet. Please try again later.", false, 503);
+  if (project.status === "Awarded") return html("Survey not started", "This project is awarded. Please wait until fieldwork is started.", false, 410);
   if (project.status !== "Live" && !prefetch) return html("Survey not available", "This survey is not accepting responses right now.", false, 410);
 
   const q = new URL(req.url).searchParams;

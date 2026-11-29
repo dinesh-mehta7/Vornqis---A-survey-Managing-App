@@ -5,7 +5,7 @@ import { DISPOSITIONS } from "@/lib/metrics";
 import { ID_PREFIX } from "@/lib/seed";
 import { saveProject, usePanels, useStore } from "@/lib/store";
 import { PANEL_OUTCOMES, validPanelUrl } from "@/lib/links";
-import type { Project, Status } from "@/lib/types";
+import type { PaymentStatus, Project, Status } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function ProjectDialog({ id, onClose, onSaved }: { id?: string; onClose: () => void; onSaved?: (p: Project) => void }) {
@@ -39,6 +39,7 @@ export function ProjectDialog({ id, onClose, onSaved }: { id?: string; onClose: 
 
     const project: Project = {
       id: pid, name: text("name"), client: text("client"), status: text("status") as Status,
+      paymentStatus: text("paymentStatus") as PaymentStatus, expectedPaymentDate: text("expectedPaymentDate"), paymentAmount: num("paymentAmount"),
       target: count("target"), estIr: Math.min(100, num("estIr")), bidLoi: num("bidLoi"), capturedLoi: num("capturedLoi"),
       completes: count("completes"), terminates: count("terminates"), overquota: count("overquota"), securityTerminates: count("securityTerminates"),
       surveyUrl: url, ridParam: text("ridParam") || "rid", invited: Math.max(count("invited"), editing?.invited ?? 0), timeoutMin: Math.max(5, count("timeoutMin") || 30),
@@ -59,7 +60,7 @@ export function ProjectDialog({ id, onClose, onSaved }: { id?: string; onClose: 
       <form onSubmit={submit} className="space-y-5" noValidate>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Project ID" error={err.id}><Input name="id" defaultValue={editing?.id ?? nextId} readOnly={!!editing} className={cn(editing && "bg-muted")} /></Field>
-          <Field label="Status"><Select name="status" defaultValue={editing?.status ?? "Live"}><option>Live</option><option>Paused</option><option>Closed</option></Select></Field>
+          <Field label="Status"><Select name="status" defaultValue={editing?.status ?? "Live"}><option>Awarded</option><option>Live</option><option>Paused</option><option>Closed</option></Select></Field>
           <Field label="Name" error={err.name}><Input name="name" defaultValue={editing?.name} placeholder="B2B cloud security" /></Field>
           <Field label="Client" error={err.client}><Input name="client" defaultValue={editing?.client} placeholder="Gartner" /></Field>
         </div>
@@ -70,10 +71,18 @@ export function ProjectDialog({ id, onClose, onSaved }: { id?: string; onClose: 
         </div>
 
         <fieldset className="rounded-lg border bg-muted/40 p-4">
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wider">Payment tracking</legend>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Payment status"><Select name="paymentStatus" defaultValue={editing?.paymentStatus ?? "Pending"}><option>Pending</option><option>Done</option></Select></Field>
+            <Field label="Expected payment date"><Input name="expectedPaymentDate" type="date" defaultValue={editing?.expectedPaymentDate ?? ""} /></Field>
+            <Field label="Survey payment amount (₹)"><Input name="paymentAmount" type="number" step="0.01" min={0} defaultValue={editing?.paymentAmount ?? 0} /></Field>
+          </div>
+        </fieldset>
+
+        <fieldset className="rounded-lg border bg-muted/40 p-4">
           <legend className="px-1 text-xs font-semibold uppercase tracking-wider">Survey link and live tracking</legend>
           <p className="mb-3 text-xs text-muted-foreground">
-            Paste the live survey link. You get a tracked entry link to send to respondents; opens, drop-offs and not-opened are then recorded automatically.
-            Completes and terminates arrive when the survey redirects back (shown after saving).
+            Save the company link to mark the project Awarded. Start it explicitly when you are ready; only then will the respondent link accept traffic.
           </p>
           <div className="space-y-3">
             <Field label="Survey link" error={err.surveyUrl}><Input name="surveyUrl" defaultValue={editing?.surveyUrl} placeholder="https://survey.client.com/s/abc123" /></Field>

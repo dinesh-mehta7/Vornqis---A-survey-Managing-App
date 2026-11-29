@@ -17,6 +17,17 @@ const MAX_INVITES = 20000;
 const MAX_EVENTS = 300;
 const BUCKETS = 30;
 
+type SharedDbState = typeof globalThis & {
+  __vornqisWriteVersion?: number;
+  __vornqisSnapshotVersion?: number;
+  __vornqisSubscribers?: Set<() => void>;
+  __vornqisNotifyTimer?: ReturnType<typeof setTimeout> | null;
+};
+const sharedDb = globalThis as SharedDbState;
+sharedDb.__vornqisWriteVersion ??= 0;
+sharedDb.__vornqisSnapshotVersion ??= 0;
+sharedDb.__vornqisSubscribers ??= new Set<() => void>();
+
 const rand = (n: number) => randomBytes(n).toString("base64url").replace(/[-_]/g, "x").slice(0, n).toUpperCase();
 const nowIso = () => new Date().toISOString();
 
@@ -36,7 +47,7 @@ export const isEndStatus = (raw: string | null | undefined) => !!raw && raw.trim
 // ── Type converters ───────────────────────────────────────────────────────────
 
 function dbProjectToProject(p: {
-  id: string; name: string; client: string; status: string;
+  id: string; name: string; client: string; status: string; paymentStatus: string; expectedPaymentDate: string; paymentAmount: number;
   target: number; estIr: number; bidLoi: number; capturedLoi: number;
   completes: number; terminates: number; overquota: number; securityTerminates: number;
   surveyUrl: string; ridParam: string; invited: number; timeoutMin: number; approval: string;
@@ -44,7 +55,10 @@ function dbProjectToProject(p: {
 }): Project {
   return {
     id: p.id, name: p.name, client: p.client,
-    status: p.status as "Live" | "Paused" | "Closed",
+    status: p.status as "Awarded" | "Live" | "Paused" | "Closed",
+    paymentStatus: p.paymentStatus === "Done" ? "Done" : "Pending",
+    expectedPaymentDate: p.expectedPaymentDate ?? "",
+    paymentAmount: p.paymentAmount ?? 0,
     target: p.target, estIr: p.estIr, bidLoi: p.bidLoi, capturedLoi: p.capturedLoi,
     completes: p.completes, terminates: p.terminates, overquota: p.overquota,
     securityTerminates: p.securityTerminates, surveyUrl: p.surveyUrl, ridParam: p.ridParam,
@@ -78,21 +92,20 @@ function dbEventToMonitorEvent(e: {
 
 // ── Subscriptions (SSE) ───────────────────────────────────────────────────────
 
-const subs = new Set<() => void>();
+const subs = sharedDb.__vornqisSubscribers!;
 export function subscribe(fn: () => void) { subs.add(fn); return () => { subs.delete(fn); }; }
-let notifyT: ReturnType<typeof setTimeout> | null = null;
-let snapCache: { v: number; minute: number; snap: Snapshot } | null = null;
-let currentV = 1;
 
-function invalidateCache() {
-  currentV++;
-  snapCache = null;
+function bumpSnapshotVersion() {
+  sharedDb.__vornqisWriteVersion = (sharedDb.__vornqisWriteVersion ?? 0) + 1;
 }
 
 export function notify() {
-  invalidateCache();
-  if (notifyT) return;
-  notifyT = setTimeout(() => { notifyT = null; subs.forEach((f) => f()); }, 150);
+  bumpSnapshotVersion();
+  if (sharedDb.__vornqisNotifyTimer) return;
+  sharedDb.__vornqisNotifyTimer = setTimeout(() => {
+    sharedDb.__vornqisNotifyTimer = null;
+    subs.forEach((f) => f());
+  }, 150);
 }
 
 // ── Seed ──────────────────────────────────────────────────────────────────────
@@ -114,9 +127,14 @@ export function normalizeProject(p: Partial<Project> & { id: string }): Project 
 
 function normalizeProjectData(p: Partial<Project> & { id: string }) {
   const n = (v: unknown, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const paymentDate = typeof p.expectedPaymentDate === "string" ? p.expectedPaymentDate : "";
+  const parsedPaymentDate = /^\d{4}-\d{2}-\d{2}$/.test(paymentDate) ? new Date(`${paymentDate}T00:00:00.000Z`) : null;
   return {
     id: p.id, name: p.name ?? p.id, client: p.client ?? "",
-    status: (p.status === "Paused" || p.status === "Closed" ? p.status : "Live") as "Live" | "Paused" | "Closed",
+    status: (p.status === "Awarded" || p.status === "Paused" || p.status === "Closed" ? p.status : "Live") as "Awarded" | "Live" | "Paused" | "Closed",
+    paymentStatus: p.paymentStatus === "Done" ? "Done" : "Pending",
+    expectedPaymentDate: parsedPaymentDate && !Number.isNaN(parsedPaymentDate.getTime()) && parsedPaymentDate.toISOString().slice(0, 10) === paymentDate ? paymentDate : "",
+    paymentAmount: Math.max(0, n(p.paymentAmount)),
     target: Math.max(1, Math.floor(n(p.target, 1))),
     estIr: Math.min(100, Math.max(0, n(p.estIr))),
     bidLoi: Math.max(0, n(p.bidLoi)),
@@ -176,6 +194,8 @@ export async function saveProject(input: Partial<Project> & { id: string }): Pro
   const url = String(input.surveyUrl ?? "").trim();
   if (url && !validSurveyUrl(url)) return { ok: false, error: "The survey link must be a full http(s) address without a username or password." };
   const data = normalizeProjectData({ ...input, id });
+  if (input.paymentStatus !== undefined && input.paymentStatus !== "Pending" && input.paymentStatus !== "Done") return { ok: false, error: "Payment status must be Pending or Done." };
+  if (input.expectedPaymentDate && data.expectedPaymentDate !== input.expectedPaymentDate) return { ok: false, error: "Expected payment date must be a valid date." };
 
   // Panel and project-specific redirects are only touched when the caller sends them, so an older client or a
   // partial update can never wipe a project's panel by accident.
@@ -195,9 +215,11 @@ export async function saveProject(input: Partial<Project> & { id: string }): Pro
   if (existing) {
     // A survey that was waiting for the company's link goes live the moment a link is saved, whichever screen saved it.
     const goLive = data.surveyUrl && existing.approval !== "APPROVED" ? { approval: "APPROVED" as const } : {};
-    await prisma.project.update({ where: { id }, data: { ...data, ...panelPatch, ...goLive } });
+    const awardBeforeStart = url && !existing.surveyUrl ? { status: "Awarded" as const } : {};
+    const keepAwardedUntilExplicitStart = existing.status === "Awarded" && data.status === "Live" ? { status: "Awarded" as const } : {};
+    await prisma.project.update({ where: { id }, data: { ...data, ...panelPatch, ...goLive, ...awardBeforeStart, ...keepAwardedUntilExplicitStart } });
   } else {
-    await prisma.project.create({ data: { ...data, ...panelPatch } });
+    await prisma.project.create({ data: { ...data, ...(url ? { status: "Awarded" as const } : {}), ...panelPatch } });
     if (data.invited > 0) await addInvites(id, data.invited);
   }
   if (existing) {
@@ -347,6 +369,7 @@ export async function recordEnd(pid: string | null, statusIn: string | null, rid
 
   // DRAFT: the company's link has not arrived yet, so the company can only be testing its redirect URLs. Nothing is recorded until the link is saved.
   if (p.approval === "DRAFT") return res("invalid", "warning", "Survey link not saved yet", `${p.id} is still waiting for the company's survey link; the outcome was not recorded.`);
+  if (p.status === "Awarded") return res("invalid", "warning", "Survey not started", `${p.id} is awarded, but fieldwork has not been started; the outcome was not recorded.`);
 
   const rid = cleanRid(ridIn) || `A${rand(9)}`;
   const now = new Date();
@@ -431,11 +454,11 @@ export async function endRedirect(pid: string | null, statusIn: string | null, r
 
 // ── Reads ─────────────────────────────────────────────────────────────────────
 
-export async function snapshot(): Promise<Snapshot> {
+export async function snapshot(retries = 0): Promise<Snapshot> {
+  const writeVersion = sharedDb.__vornqisWriteVersion ?? 0;
+  const version = Math.max(Date.now() * 1000, (sharedDb.__vornqisSnapshotVersion ?? 0) + 1);
+  sharedDb.__vornqisSnapshotVersion = version;
   const minute = Math.floor(Date.now() / 60_000);
-  if (snapCache && snapCache.v === currentV && snapCache.minute === minute) {
-    return snapCache.snap;
-  }
   // The activity chart only needs the last BUCKETS minutes.
   const since = new Date((minute - (BUCKETS - 1)) * 60_000);
   const approved = { project: { approval: { in: ["APPROVED", "DRAFT"] as ("APPROVED" | "DRAFT")[] } } };
@@ -455,6 +478,10 @@ export async function snapshot(): Promise<Snapshot> {
     prisma.monitorEvent.findMany({ where: approved, orderBy: { createdAt: "desc" }, take: MAX_EVENTS }),
     listPanels().catch((e) => { quietError("panels could not be loaded (run `npx prisma db push`)", e); return [] as Panel[]; }),
   ]);
+
+  // A write may land while these reads are in flight. Retry so an older DB read cannot
+  // be stamped with the newer version and overwrite the updated project list in clients.
+  if (writeVersion !== sharedDb.__vornqisWriteVersion && retries < 2) return snapshot(retries + 1);
 
   const mk = () => Array.from({ length: BUCKETS }, (_, i) => ({ t: new Date((minute - (BUCKETS - 1 - i)) * 60_000).toISOString(), opened: 0, ended: 0 }));
   const stats: Record<string, ProjectStats> = {};
@@ -493,7 +520,7 @@ export async function snapshot(): Promise<Snapshot> {
   }
 
   const snap: Snapshot = {
-    v: currentV,
+    v: version,
     at: nowIso(),
     projects: projects.map(dbProjectToProject),
     stats,
@@ -501,7 +528,6 @@ export async function snapshot(): Promise<Snapshot> {
     events: events.map(dbEventToMonitorEvent),
     panels,
   };
-  snapCache = { v: currentV, minute, snap };
   return snap;
 }
 

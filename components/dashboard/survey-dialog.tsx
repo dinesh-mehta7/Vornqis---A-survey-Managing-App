@@ -2,8 +2,8 @@
 // One dialog for the whole setup flow, top to bottom:
 //   (new)  name, company, completes needed  ->  Create
 //   1  Redirect URLs for the company   built automatically from the survey ID, nothing to configure
-//   2  The company's active link      paste it, press Save: the survey goes live by itself
-//   3  Main link for respondents      plus the live counts that fill in on their own
+//   2  The company's active link      save it: the project becomes Awarded without accepting traffic
+//   3  Start survey                   explicitly switch the project to Live, then share its main link
 import { useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Circle, Copy, Mail, RefreshCw } from "lucide-react";
 import { Button, Dialog, Field, Input, Select } from "@/components/ui";
@@ -62,8 +62,9 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   const missing = panel ? PANEL_OUTCOMES.filter((o) => o.required && !panelHasUrl(panel, o.key, ov)) : [];
   const panelUrl = (k: OutcomeKey) => (panel ? panelOutcomeRedirect(panel, k, "[PID]", ov) ?? "" : "");
 
-  const active = project?.approval === "APPROVED" && !!project.surveyUrl;
-  const editingLink = !!project && (!active || changing);
+  const linkSaved = project?.approval === "APPROVED" && !!project.surveyUrl;
+  const running = linkSaved && project?.status === "Live";
+  const editingLink = !!project && (!linkSaved || changing);
 
   async function create(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -91,7 +92,16 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
     if (!r.ok) return setErr({ link: String(r.error ?? "Could not save the link.") });
     const c = r.check as LinkCheckInfo;
     setCheck(c); setChanging(false); setLink("");
-    onResult({ code: "ok", tone: c.ok ? "success" : "warning", title: `${pid} is live`, body: c.ok ? "Link saved and reachable. Tracking started." : `Link saved and tracking started, but: ${c.note}` });
+    onResult({ code: "ok", tone: c.ok ? "success" : "warning", title: `${pid} awarded`, body: c.ok ? "Company link saved and checked. Start the survey when you are ready to field." : `Link saved and checked, but: ${c.note}. Start fieldwork when you are ready.` });
+  }
+
+  async function startFieldwork() {
+    if (!pid) return;
+    setBusy(true);
+    const r = await api(`/api/surveys/${encodeURIComponent(pid)}/start`, "POST");
+    setBusy(false);
+    if (!r.ok) return setErr({ form: String(r.error ?? "Could not start the survey.") });
+    onResult({ code: "ok", tone: "success", title: `${pid} is live`, body: "Fieldwork started. The respondent link is now active." });
   }
 
   async function recheck() {
@@ -134,15 +144,15 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   if (!project) return <Dialog open onClose={onClose} title="Survey"><p className="text-xs text-muted-foreground">Loading…</p></Dialog>;
 
   const total = stats?.total ?? 0;
-  const status = !active ? "Waiting for the company's link" : total === 0 ? "Live · waiting for the first respondent" : "Live · tracking automatically";
+  const status = !linkSaved ? "Waiting for the company's link" : !running ? "Awarded · ready to start" : total === 0 ? "Live · waiting for the first respondent" : "Live · tracking automatically";
 
   return (
     <Dialog open onClose={onClose} title={`${project.id} · ${project.name}`} wide>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">{project.client} · {project.target.toLocaleString()} completes</p>
-          <span className={cn("inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-semibold", active ? "bg-st-complete/10 text-st-complete" : "bg-warning/15 text-warning")}>
-            <span className={cn("h-1.5 w-1.5 rounded-full", active ? "bg-st-complete live-dot" : "bg-warning")} />{status}
+          <span className={cn("inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-semibold", running ? "bg-st-complete/10 text-st-complete" : "bg-warning/15 text-warning")}>
+            <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-st-complete live-dot" : "bg-warning")} />{status}
           </span>
         </div>
 
@@ -155,7 +165,7 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
         )}
 
         {/* 1 ── redirect URLs */}
-        <Step n={1} done={true} active={!active} title="Give these redirect URLs to the company">
+        <Step n={1} done={true} active={!linkSaved} title="Give these redirect URLs to the company">
           {b.base ? (
             <>
               <p className="text-xs text-muted-foreground">Built from the survey ID <Code>{project.id}</Code>. The company sets them as the end-of-survey redirects on its platform. <PlaceholderHelp /></p>
@@ -169,10 +179,10 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
         </Step>
 
         {/* 2 ── company's active link */}
-        <Step n={2} done={active} active={!active} title="The company's active link">
+        <Step n={2} done={linkSaved} active={!linkSaved} title="The company's active link">
           {editingLink ? (
             <>
-              <Field label={active ? "New active link from the company" : "Active survey link the company sent"} error={err.link}>
+              <Field label={linkSaved ? "New active link from the company" : "Active survey link the company sent"} error={err.link}>
                 <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://survey.client.com/s/abc123?id=[ID]" className="font-mono text-[11px]" inputMode="url" />
               </Field>
               <details className="text-xs">
@@ -180,9 +190,9 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
                 <div className="mt-2 max-w-xs"><Input value={ridParam} onChange={(e) => setRidParam(e.target.value)} placeholder="auto-detected from the link, else rid" /></div>
               </details>
               <div className="flex flex-wrap items-center gap-2">
-                <Button onClick={saveLink} disabled={busy}>{busy ? "Saving and checking…" : "Save link and go live"}</Button>
-                {active && <Button variant="outline" onClick={() => { setChanging(false); setErr({}); }}>Cancel</Button>}
-                <span className="text-xs text-muted-foreground">The link is checked, and the survey starts tracking at once. No approval step.</span>
+                <Button onClick={saveLink} disabled={busy}>{busy ? "Saving and checking…" : "Save link · mark Awarded"}</Button>
+                {linkSaved && <Button variant="outline" onClick={() => { setChanging(false); setErr({}); }}>Cancel</Button>}
+                <span className="text-xs text-muted-foreground">Saving records the company's link. Fieldwork starts only when you choose Start survey.</span>
               </div>
             </>
           ) : (
@@ -202,8 +212,14 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
         </Step>
 
         {/* 3 ── main link + automatic updates */}
-        <Step n={3} done={active && total > 0} active={active} title="Main link for respondents">
-          {!active ? <p className="text-xs text-muted-foreground">Appears here as soon as the company&apos;s link is saved.</p> : b.base && (
+        <Step n={3} done={running && total > 0} active={!!linkSaved} title="Start survey and share the main link">
+          {!linkSaved ? <p className="text-xs text-muted-foreground">The respondent link becomes available after the company&apos;s link is saved.</p> : !running ? (
+            <div className="space-y-3 rounded-lg border border-warning/30 bg-warning/5 p-4">
+              <p className="text-sm font-medium">This project is Awarded. Its link is saved, but respondents cannot enter until you start fieldwork.</p>
+              {err.form && <p className="text-xs text-destructive">{err.form}</p>}
+              <Button onClick={startFieldwork} disabled={busy}>{busy ? "Starting…" : "Start survey"}</Button>
+            </div>
+          ) : b.base && (
             <>
               <UrlRow label="Main link. Send this to respondents" url={mainLink(b.base, project.id)} />
               <p className="text-xs text-muted-foreground">

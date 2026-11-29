@@ -2,9 +2,9 @@
 //   1. createSurvey   name + company + completes needed  ->  the survey exists as DRAFT and the app already knows its four
 //                     outcome redirect URLs (lib/links.ts builds them from the survey ID). They are given to the company.
 //   2. attachLink     the company sends its ACTIVE survey link; it is saved, the respondent-ID parameter is detected,
-//                     the link is checked, and the survey goes live by itself (DRAFT -> APPROVED). That link is the one
-//                     respondents end up on; they enter through the tracked main link  {base}/s/{pid}.
-//   3. automatic      the survey platform redirects to /r (or posts to /api/hit) -> recordEnd() updates the status live.
+//                     the link is checked, and the project becomes Awarded. An operator starts fieldwork explicitly.
+//   3. startSurvey    the awarded project becomes Live and accepts respondents through {base}/s/{pid}.
+//   4. automatic      the survey platform redirects to /r (or posts to /api/hit) -> recordEnd() updates the status live.
 // Reads that feed the live stream are in db.ts; everything that changes setup state is here.
 import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -91,12 +91,26 @@ export async function attachLink(u: Pick<User, "email">, id: string, input: Surv
   const at = new Date();
   await prisma.project.update({
     where: { id },
-    data: { surveyUrl, ridParam, approval: "APPROVED", linkCheckedAt: at, linkCheckOk: check.ok, linkCheckNote: check.note },
+    data: { surveyUrl, ridParam, approval: "APPROVED", ...(!cur.surveyUrl ? { status: "Awarded" as const } : {}), linkCheckedAt: at, linkCheckOk: check.ok, linkCheckNote: check.note },
   });
   await audit(u.email, cur.surveyUrl ? "survey.link.change" : "survey.link", `${id} · ${check.ok ? "reachable" : "check: " + check.note}`);
   forgetProjects();
   notify();
   return { ok: true, approval: "APPROVED", ridParam, check: { at: at.toISOString(), ok: check.ok, note: check.note } };
+}
+
+/** Starts a project only after its external survey link has been saved. */
+export async function startAwardedProject(u: Pick<User, "email">, id: string): Promise<Ok> {
+  const p = await prisma.project.findUnique({ where: { id } });
+  if (!p) return fail("Survey not found.");
+  if (p.approval !== "APPROVED" || !p.surveyUrl) return fail("Save the company's survey link before starting fieldwork.");
+  if (p.status === "Live") return { ok: true };
+  if (p.status !== "Awarded" && p.status !== "Paused") return fail("Only an awarded or paused project can be started.");
+  await prisma.project.update({ where: { id }, data: { status: "Live" } });
+  await audit(u.email, "survey.start", id);
+  forgetProjects();
+  notify();
+  return { ok: true };
 }
 
 /** Re-runs the reachability check on the saved link. */

@@ -13,6 +13,8 @@ const COLS = [
   { header: "Clicks", key: "clicks", width: 10, n: "#,##0" }, { header: "Quota filled", key: "filled", width: 12, n: "0.0%" },
   { header: "Estimated IR", key: "est", width: 12, n: "0.0%" }, { header: "Actual IR", key: "ir", width: 11, n: "0.0%" },
   { header: "Bid LOI (min)", key: "bid", width: 13, n: "0.0" }, { header: "Captured LOI (min)", key: "cap", width: 17, n: "0.0" },
+  { header: "Survey amount (INR)", key: "paymentAmount", width: 18, n: "₹#,##0.00" },
+  { header: "Payment", key: "paymentStatus", width: 13 }, { header: "Expected payment date", key: "expectedPaymentDate", width: 22, d: "dd mmm yyyy" },
 ] as const;
 
 export async function buildFieldworkWorkbook(list: Project[], formula: IrFormula, when = new Date()) {
@@ -43,16 +45,18 @@ export async function buildFieldworkWorkbook(list: Project[], formula: IrFormula
   list.forEach((p, i) => {
     const r = ws.getRow(first + i), n = first + i;
     const row: Record<string, unknown> = {
-      id: p.id, name: p.name, client: p.client, status: p.status, target: p.target, completes: p.completes, terminates: p.terminates,
+      id: p.id, name: p.name, client: p.client, status: p.status, paymentStatus: p.paymentStatus, paymentAmount: p.paymentAmount, target: p.target, completes: p.completes, terminates: p.terminates,
       overquota: p.overquota, security: p.securityTerminates,
       clicks: { formula: `SUM(F${n}:I${n})`, result: clicks(p) },                       // completes + terminates + overquota + security
       filled: { formula: `IF(E${n}>0,F${n}/E${n},0)`, result: p.target > 0 ? p.completes / p.target : 0 },
       est: p.estIr / 100, ir: irOf(p, formula) / 100, bid: p.bidLoi, cap: p.capturedLoi,
+      expectedPaymentDate: p.expectedPaymentDate ? new Date(`${p.expectedPaymentDate}T00:00:00.000Z`) : "",
     };
     COLS.forEach((c, k) => {
       const cell = r.getCell(k + 1);
       cell.value = row[c.key] as never;
       if ("n" in c) { cell.numFmt = c.n; cell.alignment = { horizontal: "right" }; }
+      if ("d" in c) { cell.numFmt = c.d; cell.alignment = { horizontal: "center" }; }
       cell.border = { bottom: thin };
       if (i % 2) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: IVORY } };
     });

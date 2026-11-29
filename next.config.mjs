@@ -11,4 +11,7 @@ export default {
   output: process.env.STANDALONE === "1" ? "standalone" : undefined,
   poweredByHeader: false,
   async headers() { return [{ source: "/:path*", headers }]; },
+  async redirects() {
+    return [{ source: "/index.html", destination: "/", permanent: false }];
+  },
 };

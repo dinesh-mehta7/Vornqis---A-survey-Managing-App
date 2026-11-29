@@ -16,28 +16,45 @@ const setLive = (p: Partial<Live>) => { live = { ...live, ...p }; emit(); };
 /** Session ended (expired, signed out elsewhere, deactivated): go to the sign-in page. */
 export function toLogin() { if (typeof window !== "undefined" && !location.pathname.startsWith("/login")) location.assign("/login"); }
 
-function apply(s: Snapshot) {
-  if (live.snapshot && s.v < live.snapshot.v) return; // ignore out-of-order responses
+function apply(s: Snapshot, allowEqualVersion = false) {
+  if (live.snapshot && (s.v < live.snapshot.v || (!allowEqualVersion && s.v === live.snapshot.v))) return;
   setLive({ snapshot: s, error: false, receivedAt: Date.now() });
 }
 
 function startLive() {
   if (started || typeof window === "undefined") return;
   started = true;
-  const pull = () => fetch("/api/state", { cache: "no-store" }).then((r) => { if (r.status === 401) { toLogin(); throw 0; } return r.json(); }).then(apply).catch(() => { if (!live.snapshot) setLive({ error: true }); });
-  pull();
+  let pullInFlight = false;
+  const pull = async () => {
+    if (pullInFlight) return;
+    pullInFlight = true;
+    try {
+      const r = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(12_000) });
+      if (r.status === 401) { toLogin(); return; }
+      if (!r.ok) throw new Error(`Snapshot request failed (${r.status}).`);
+      apply(await r.json() as Snapshot);
+    } catch {
+      if (!live.snapshot) setLive({ error: true });
+    } finally {
+      pullInFlight = false;
+    }
+  };
+  void pull();
   const es = new EventSource("/api/stream");
   es.addEventListener("snapshot", (e) => apply(JSON.parse((e as MessageEvent).data)));
   es.onopen = () => setLive({ connected: true });
   es.onerror = () => setLive({ connected: false });
-  setInterval(() => { if (!live.connected) pull(); }, 5000); // fallback when the stream is unavailable; also notices an ended session
+  // SSE notifications are process-local: a write handled by another serverless/dev worker
+  // cannot wake this connection. Keep a light snapshot poll running even while SSE is open
+  // so projects and fieldwork updates converge across workers instead of waiting for the 30s SSE tick.
+  setInterval(() => { void pull(); }, 5000);
 }
 
 async function send(url: string, method: string, body?: unknown) {
   const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (r.status === 401) toLogin();
   const j = await r.json().catch(() => ({}));
-  if (j.snapshot) apply(j.snapshot);
+  if (j.snapshot) apply(j.snapshot as Snapshot, true);
   return j as { ok?: boolean; error?: string; [k: string]: unknown };
 }
 export { send as api };

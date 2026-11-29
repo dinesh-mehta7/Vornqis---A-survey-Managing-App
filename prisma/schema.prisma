@@ -30,6 +30,7 @@ model User {
   auditEntries AuditEntry[] @relation("ActorEntries")
   submissions  Project[]    @relation("SubmittedProjects")
   attempts     Respondent[] @relation("EmployeeAttempts")
+  salary       EmployeeSalary?
 }
 
 model Session {
@@ -55,6 +56,27 @@ model AuditEntry {
 model AppSecret {
   key   String @id
   value String
+}
+
+model EmployeeSalary {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount    Float    @default(0)
+  frequency String   @default("Monthly")
+  updatedAt DateTime @updatedAt
+}
+
+model FinancialExpense {
+  id            String   @id @default(cuid())
+  title         String   @db.VarChar(120)
+  category      String   @default("Other") @db.VarChar(40)
+  amount        Float
+  recurrence    String   @default("One-time")
+  dueDate       String   @default("")
+  paymentStatus String   @default("Pending")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 // client   = the Company (survey provider): submits survey links for approval.
@@ -98,6 +120,9 @@ model Project {
   name               String
   client             String   @default("")
   status             ProjectStatus @default(Live)
+  paymentStatus      String   @default("Pending")
+  expectedPaymentDate String  @default("")
+  paymentAmount      Float    @default(0)
   target             Int      @default(1)
   estIr              Float    @default(0)
   bidLoi             Float    @default(0)
@@ -138,6 +163,7 @@ model Project {
 }
 
 enum ProjectStatus {
+  Awarded
   Live
   Paused
   Closed

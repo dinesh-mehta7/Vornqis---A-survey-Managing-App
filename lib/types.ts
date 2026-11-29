@@ -1,7 +1,8 @@
-export type Status = "Live" | "Paused" | "Closed";
+export type Status = "Awarded" | "Live" | "Paused" | "Closed";
+export type PaymentStatus = "Pending" | "Done";
 /** Where a survey is in the setup flow.
  *  DRAFT    = redirect URLs issued to the company, its active link has not arrived yet ("Awaiting company link").
- *  APPROVED = the active link is saved: the survey is open and tracked ("Active"). It happens automatically, nobody approves anything.
+ *  APPROVED = the company's link is saved; the project is Awarded and waits for an explicit start.
  *  PENDING / REJECTED are left over from the old approval workflow; nothing sets them any more. */
 export type Approval = "DRAFT" | "PENDING" | "APPROVED" | "REJECTED";
 export type DispositionKey = "completes" | "terminates" | "overquota" | "securityTerminates";
@@ -11,6 +12,9 @@ export type Project = Record<DispositionKey, number> & {
   name: string;
   client: string;
   status: Status;
+  paymentStatus: PaymentStatus;
+  expectedPaymentDate: string; // ISO date-only value (YYYY-MM-DD)
+  paymentAmount: number;
   target: number;
   estIr: number;      // estimated incidence rate, %
   bidLoi: number;     // quoted length of interview, minutes

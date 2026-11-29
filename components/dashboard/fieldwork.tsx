@@ -13,9 +13,9 @@ const loadProjectDialog = () => import("@/components/dashboard/project-dialog").
 const SurveyDialog = dynamic(loadSurveyDialog, { ssr: false });
 const ProjectDialog = dynamic(loadProjectDialog, { ssr: false });
 import { clicks, irOf, summarize, type IrFormula } from "@/lib/metrics";
-import { deleteProject, useReady, useStore } from "@/lib/store";
+import { deleteProject, saveProject, useReady, useStore } from "@/lib/store";
 import { useAuth } from "@/components/auth";
-import type { Notice, Project, Status } from "@/lib/types";
+import type { Notice, PaymentStatus, Project, Status } from "@/lib/types";
 
 type Dialog = null | { kind: "project" | "survey"; id?: string };
 
@@ -44,7 +44,7 @@ export function Fieldwork() {
         return sort.asc ? c : -c;
       });
   }, [projects, q, status, formula, sort]);
-  const fieldwork = useMemo(() => list.filter((p) => p.approval !== "DRAFT"), [list]); // surveys still waiting for the company's link have no traffic and would inflate the target
+  const fieldwork = useMemo(() => list.filter((p) => p.approval !== "DRAFT" && p.status !== "Awarded"), [list]); // awarded projects have their link but have not started fieldwork
   const sum = useMemo(() => summarize(fieldwork, formula), [fieldwork, formula]);
   const projectNames = useMemo(() => Object.fromEntries(fieldwork.map((p) => [p.id, p.name])), [fieldwork]);
 
@@ -61,6 +61,12 @@ export function Fieldwork() {
 
   const onSort = (key: SortKey) => setSort((s) => ({ key, asc: s.key === key ? !s.asc : true }));
   const onDelete = (id: string) => { if (confirm(`Delete ${id}? This cannot be undone.`)) deleteProject(id); };
+  const onPayment = async (id: string, paymentStatus: PaymentStatus, expectedPaymentDate: string) => {
+    const project = projects.find((p) => p.id === id);
+    if (!project) return;
+    const r = await saveProject({ ...project, paymentStatus, expectedPaymentDate });
+    if (!r.ok) setNotice({ tone: "danger", title: "Payment details not saved", body: r.error ?? "Could not save payment details." });
+  };
   const exportXlsx = () => import("@/lib/export-xlsx").then((m) => m.downloadFieldworkXlsx(list, formula));
   const warmExport = () => { void import("@/lib/export-xlsx"); void import("exceljs"); }; // fetch the Excel code while the pointer is still on the button
 
@@ -74,7 +80,7 @@ export function Fieldwork() {
               className="h-8 w-full rounded border bg-muted/50 pl-9 pr-3 text-[12px] focus:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           </div>
           <Select className="w-36" value={status} onChange={(e) => setStatus(e.target.value as "All" | Status)} aria-label="Status filter">
-            <option value="All">All statuses</option><option value="Live">Live</option><option value="Closed">Closed</option><option value="Paused">Paused</option>
+            <option value="All">All statuses</option><option value="Awarded">Awarded</option><option value="Live">Live</option><option value="Closed">Closed</option><option value="Paused">Paused</option>
           </Select>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -90,7 +96,7 @@ export function Fieldwork() {
         <IrLoiChart list={fieldwork} formula={formula} />
       </div>
 
-      <ProjectTable list={list} total={projects.length} formula={formula} sort={sort} stats={snapshot?.stats ?? {}} onSort={onSort}
+      <ProjectTable list={list} total={projects.length} formula={formula} sort={sort} stats={snapshot?.stats ?? {}} onSort={onSort} onPayment={onPayment}
         onLinks={(id) => setDialog({ kind: "survey", id })} onEdit={(id) => setDialog({ kind: "project", id })} onDelete={onDelete}
         warmLinks={loadSurveyDialog} warmEdit={loadProjectDialog} canLinks={can("survey.create")} canEdit={can("project.write")} canDelete={can("project.delete")} />
 

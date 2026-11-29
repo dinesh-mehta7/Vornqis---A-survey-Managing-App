@@ -1,0 +1,168 @@
+.shell {
+  --primary: 221 71% 49%;
+  --primary-foreground: 0 0% 100%;
+  --ring: 221 71% 49%;
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(420px, 1fr);
+  overflow: hidden;
+  color: #14251d;
+  background: #f4efe6;
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+}
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: clamp(32px, 5vw, 72px);
+  color: #eff4f1;
+  background: #090b10;
+}
+
+.glow {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(600px 440px at 88% 8%, rgb(201 162 74 / 12%), transparent 72%),
+    radial-gradient(560px 560px at 0% 100%, rgb(36 89 214 / 22%), transparent 72%);
+  animation: drift 16s ease-in-out infinite alternate;
+}
+
+.brand { display: flex; align-items: center; gap: 13px; }
+.mark {
+  width: 46px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgb(201 162 74 / 68%);
+  border-radius: 5px;
+  background: #001b43;
+  box-shadow: 0 0 0 5px rgb(201 162 74 / 6%);
+}
+.mark img { width: 40px; height: 32px; object-fit: contain; }
+.brandName {
+  color: #f5f0e5;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: .09em;
+}
+.brandCopy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; }
+.brandDescriptor { color: #a9b5c0; font-size: 12px; font-weight: 400; letter-spacing: .035em; }
+
+.heroContent { width: min(100%, 490px); margin-block: 56px; }
+.eyebrow, .formEyebrow {
+  margin: 0 0 17px;
+  color: #c9a24a;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .17em;
+}
+.heroContent h1 {
+  margin: 0;
+  color: #f7f8fa;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(42px, 5.1vw, 66px);
+  font-weight: 500;
+  line-height: .98;
+  letter-spacing: -.035em;
+}
+.pitch { max-width: 410px; margin: 20px 0 0; color: #a9b5c0; font-size: 15px; line-height: 1.75; }
+
+.snapshot {
+  margin-top: 45px;
+  padding: 18px 19px 16px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 11px;
+  background: rgb(255 255 255 / 3.5%);
+  box-shadow: 0 18px 60px rgb(0 0 0 / 16%);
+  backdrop-filter: blur(12px);
+}
+.snapshotHeading { display: flex; align-items: center; justify-content: space-between; color: #8f9baa; font-size: 9px; font-weight: 600; letter-spacing: .14em; }
+.snapshotTag { display: inline-flex; align-items: center; gap: 5px; border: 1px solid rgb(53 198 160 / 35%); border-radius: 4px; padding: 4px 7px; color: #66d9b4; font-size: 8px; letter-spacing: .1em; }
+.snapshotTag i { width: 5px; height: 5px; border-radius: 50%; background: #35c6a0; box-shadow: 0 0 8px rgb(53 198 160 / 70%); animation: live-pulse 1.8s ease-out infinite; }
+.metricList { display: grid; gap: 12px; margin-top: 18px; }
+.metric { display: grid; grid-template-columns: 92px minmax(0, 280px) 7px; justify-content: center; align-items: center; gap: 12px; color: #cad2da; font-size: 11px; opacity: 0; animation: rise .55s cubic-bezier(.2,.7,.2,1) forwards; }
+.track { height: 5px; overflow: hidden; border-radius: 99px; background: rgb(255 255 255 / 9%); }
+.fill { position: relative; display: block; width: var(--bar-width); height: 100%; overflow: hidden; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--bar-color), transparent 20%), var(--bar-color)); transform-origin: left; animation: fill-in 1.3s cubic-bezier(.22,.7,.2,1) both; transition: width 1.2s cubic-bezier(.2,.7,.2,1); }
+.fill::after { position: absolute; inset: 0 auto 0 -35%; width: 35%; content: ""; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 42%), transparent); animation: bar-sheen 2.6s ease-in-out infinite; }
+.metricDot { width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 10px color-mix(in srgb, currentColor, transparent 35%); animation: dot-pulse 1.8s ease-out infinite; }
+.heroFooter { display: flex; align-items: center; gap: 10px; color: #8995a2; font-size: 11px; }
+.liveDot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #35c6a0; box-shadow: 0 0 0 5px rgb(53 198 160 / 10%); }
+
+.panel {
+  position: relative;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding: 24px clamp(24px, 4vw, 56px) 22px;
+  overflow: hidden;
+  background: #f4efe6;
+  color: #14251d;
+  transition: background .25s ease, color .25s ease;
+}
+.panelGlow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(420px 360px at 100% 0%, rgb(53 198 160 / 8%), transparent 70%), radial-gradient(360px 300px at 0% 100%, rgb(201 162 74 / 8%), transparent 75%); }
+.topBar { position: relative; z-index: 1; display: flex; justify-content: flex-end; }
+.themeButton { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid #e3dccd; border-radius: 50%; background: #fdfcf9; color: #53625b; cursor: pointer; transition: transform .25s ease, background .2s ease, color .2s ease; }
+.themeButton:hover { transform: rotate(15deg); color: #2459d6; }
+.center { position: relative; z-index: 1; flex: 1; display: grid; place-items: center; padding-block: 24px; }
+.formCard { width: 100%; max-width: 410px; padding: 38px 34px 31px; border: 1px solid #e3dccd; border-radius: 14px; background: rgb(253 252 249 / 93%); box-shadow: 0 20px 60px rgb(31 42 34 / 7%), 0 2px 8px rgb(31 42 34 / 3%); animation: card-in .65s cubic-bezier(.2,.7,.2,1) both; }
+.formEyebrow { margin-bottom: 12px; color: #8c7138; font-size: 9px; }
+.formCard h2 { margin: 0; color: #14251d; font-family: "Cormorant Garamond", Georgia, serif; font-size: 34px; font-weight: 600; line-height: 1.1; }
+.formSubtitle { margin: 8px 0 27px; color: #6a766f; font-size: 13px; }
+.formFooter { margin: 21px 0 0; color: #79837e; font-size: 11px; text-align: center; }
+.panelFooter { position: relative; color: #87918b; font-size: 10px; text-align: center; }
+
+:global(html[data-theme="black"]) .shell { background: #000; color: #eff2f7; }
+:global(html[data-theme="black"]) .panel { background: #000; color: #eff2f7; }
+:global(html[data-theme="black"]) .panelGlow { background: radial-gradient(420px 360px at 100% 0%, rgb(56 189 248 / 8%), transparent 70%), radial-gradient(360px 300px at 0% 100%, rgb(201 162 74 / 6%), transparent 75%); }
+:global(html[data-theme="black"]) .themeButton { border-color: #252b35; background: #0b0d12; color: #b4bdca; }
+:global(html[data-theme="black"]) .formCard { border-color: #222834; background: rgb(11 13 18 / 95%); box-shadow: 0 24px 70px rgb(0 0 0 / 35%); }
+:global(html[data-theme="black"]) .formCard h2 { color: #eff2f7; }
+:global(html[data-theme="black"]) .formSubtitle, :global(html[data-theme="black"]) .formFooter, :global(html[data-theme="black"]) .panelFooter { color: #8b93a3; }
+
+@keyframes drift { to { transform: translate3d(-2%, 2%, 0) scale(1.04); } }
+@keyframes rise { to { opacity: 1; transform: translateY(0); } }
+@keyframes fill-in { from { transform: scaleX(.03); } to { transform: scaleX(1); } }
+@keyframes bar-sheen { 0%, 22% { transform: translateX(0); opacity: 0; } 35% { opacity: .8; } 70%, 100% { transform: translateX(390%); opacity: 0; } }
+@keyframes dot-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(255 255 255 / 0%); } 50% { box-shadow: 0 0 0 5px rgb(255 255 255 / 5%); } }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(53 198 160 / 0%); } 50% { box-shadow: 0 0 0 4px rgb(53 198 160 / 18%); } }
+@keyframes card-in { from { opacity: 0; transform: translateY(14px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 1fr; overflow: visible; }
+  .hero { min-height: auto; gap: 32px; padding: 27px 28px 24px; }
+  .heroContent { margin: 7px 0 0; }
+  .heroContent h1 { font-size: clamp(37px, 8vw, 52px); }
+  .pitch { margin-top: 12px; font-size: 13px; }
+  .snapshot { display: none; }
+  .heroFooter { font-size: 10px; }
+  .panel { min-height: 560px; padding: 16px 20px 20px; }
+  .center { padding-block: 20px; }
+}
+
+@media (max-width: 480px) {
+  .hero { padding-inline: 22px; }
+  .panel { min-height: 530px; padding-inline: 16px; }
+  .formCard { padding: 30px 23px 26px; }
+}
+
+@media (max-height: 740px) and (min-width: 861px) {
+  .hero { padding-block: 30px; }
+  .heroContent { margin-block: 28px; }
+  .snapshot { margin-top: 25px; padding-block: 13px; }
+  .metricList { gap: 9px; margin-top: 12px; }
+  .formCard { padding-block: 30px 26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow, .fill, .fill::after, .metric, .metricDot, .snapshotTag i, .formCard { animation: none; opacity: 1; transform: none; }
+}

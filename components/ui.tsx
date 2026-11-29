@@ -25,7 +25,10 @@ export function Button({ variant = "primary", size = "md", type = "button", clas
 }
 
 const field = "ui-field w-full rounded border bg-card px-2.5 text-[12px] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
-export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input className={cn(field, "h-8", className)} {...p} />;
+export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => {
+  const hasControlledValue = Object.prototype.hasOwnProperty.call(p, "value");
+  return <input className={cn(field, "h-8", className)} {...p} {...(hasControlledValue ? { value: p.value ?? "" } : {})} />;
+};
 export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => <select className={cn(field, "h-8", className)} {...p} />;
 export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea className={cn(field, "min-h-[72px] py-2", className)} {...p} />;
 
@@ -45,7 +48,7 @@ export const Badge = ({ tone = "neutral", children, className }: { tone?: keyof 
   <span className={cn("inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-medium whitespace-nowrap", tones[tone], className)}>{children}</span>;
 
 const STATUS: Record<string, [keyof typeof tones, string]> = {
-  Live: ["success", "Live"], Paused: ["warning", "Paused"], Closed: ["neutral", "Closed"],
+  Awarded: ["info", "Awarded"], Live: ["success", "Live"], Paused: ["warning", "Paused"], Closed: ["neutral", "Closed"],
   DRAFT: ["neutral", "Draft"], PUBLISHED: ["success", "Published"], CLOSED: ["neutral", "Closed"],
 };
 export function StatusBadge({ status }: { status: string }) {
