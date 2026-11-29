@@ -118,7 +118,7 @@ export function Dialog({ open, onClose, title, children, wide, screenFilling }: 
   }, [open, onClose]);
   if (!open || typeof document === "undefined") return null;
   return createPortal((
-    <div className="ui-overlay fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="ui-overlay fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div className={cn("ui-dialog-panel relative max-h-[90vh] w-full overflow-y-auto rounded-lg border bg-card shadow-2xl", screenFilling ? "flex h-[82vh] max-w-[92vw] flex-col overflow-hidden" : wide ? "max-w-2xl" : "max-w-lg")}>
         <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b bg-card px-5 py-3">
