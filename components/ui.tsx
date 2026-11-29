@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Notice } from "@/lib/types";
@@ -115,8 +116,8 @@ export function Dialog({ open, onClose, title, children, wide, screenFilling }: 
       }
     };
   }, [open, onClose]);
-  if (!open) return null;
-  return (
+  if (!open || typeof document === "undefined") return null;
+  return createPortal((
     <div className="ui-overlay fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div className={cn("ui-dialog-panel relative max-h-[90vh] w-full overflow-y-auto rounded-lg border bg-card shadow-2xl", screenFilling ? "flex h-[82vh] max-w-[92vw] flex-col overflow-hidden" : wide ? "max-w-2xl" : "max-w-lg")}>
@@ -127,7 +128,7 @@ export function Dialog({ open, onClose, title, children, wide, screenFilling }: 
         <div className={cn("p-5", screenFilling && "min-h-0 flex-1 overflow-auto")}>{children}</div>
       </div>
     </div>
-  );
+  ), document.body);
 }
 
 const toastIcon = { success: <CheckCircle2 className="h-4 w-4 text-success" />, warning: <AlertTriangle className="h-4 w-4 text-warning" />, danger: <XCircle className="h-4 w-4 text-destructive" /> };
