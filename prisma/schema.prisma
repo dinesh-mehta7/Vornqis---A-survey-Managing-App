@@ -1,0 +1,215 @@
+// Prisma schema for SurveyHub
+// Create / update the tables with:  npx prisma db push   (uses DIRECT_URL)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ── User / Auth ──────────────────────────────────────────────────────────────
+
+model User {
+  id           String    @id @default(cuid())
+  name         String    @db.VarChar(80)
+  email        String    @unique @db.VarChar(255)
+  hash         String    // scrypt hash
+  role         Role      @default(client)
+  active       Boolean   @default(true)
+  mustChange   Boolean   @default(true)
+  tokenVersion Int       @default(1)
+  projectIds   String[]  // array of project IDs this user can see (for clients)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  sessions     Session[]
+  auditEntries AuditEntry[] @relation("ActorEntries")
+  submissions  Project[]    @relation("SubmittedProjects")
+  attempts     Respondent[] @relation("EmployeeAttempts")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model AuditEntry {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation("ActorEntries", fields: [actorId], references: [id], onDelete: SetNull)
+  actorStr  String   // email or "system"
+  action    String
+  detail    String
+  createdAt DateTime @default(now())
+}
+
+model AppSecret {
+  key   String @id
+  value String
+}
+
+// client   = the Company (survey provider): submits survey links for approval.
+// employee = a user of your own company who takes approved surveys.
+enum Role {
+  admin
+  manager
+  client
+  employee
+}
+
+// ── Panel companies ─────────────────────────────────────────────────────────────
+// One row per panel company. Its redirect URLs are stored once here and reused by every project of that panel.
+// A URL may contain [PID] / [RID] / {rid} / [RESP_ID]; each is replaced by the respondent's ID. A URL without any
+// placeholder gets the ID appended as `?<idParam>=<id>`.
+model Panel {
+  id          String   @id @default(cuid())
+  name        String   @unique @db.VarChar(80)
+  slug        String   @unique @db.VarChar(40) // used in entry links: /s/SH-101?panel=<slug>&rid=...
+  completeUrl  String  @default("")
+  terminateUrl String  @default("")
+  overquotaUrl String  @default("")
+  securityUrl  String  @default("")  // optional: falls back to the Terminate URL
+  idParam     String   @default("pid") @db.VarChar(32)
+  // Many panels give ONE redirect URL. Saved here, we add the outcome as `?<statusParam>=complete|terminate|overquota|security`
+  // (or put it where [STATUS] is) and the respondent ID, so the three URLs above can stay empty.
+  singleUrl   String   @default("")
+  statusParam String   @default("status") @db.VarChar(32)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  projects    Project[]
+  respondents Respondent[]
+}
+
+// ── Projects ─────────────────────────────────────────────────────────────────
+
+model Project {
+  id                 String   @id
+  name               String
+  client             String   @default("")
+  status             ProjectStatus @default(Live)
+  target             Int      @default(1)
+  estIr              Float    @default(0)
+  bidLoi             Float    @default(0)
+  capturedLoi        Float    @default(0)
+  completes          Int      @default(0)
+  terminates         Int      @default(0)
+  overquota          Int      @default(0)
+  securityTerminates Int      @default(0)
+  surveyUrl          String   @default("")
+  ridParam           String   @default("rid")
+  invited            Int      @default(0)
+  timeoutMin         Int      @default(30)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  // ── Panel company this project is fielded through ──
+  // The panel's saved Complete / Terminate / Overquota / Security URLs are reused for every project that points at it.
+  // redirectOverrides is only for a project-specific URL the panel gave for this one project: {"complete": "https://..."}.
+  panelId           String?
+  panel             Panel?   @relation(fields: [panelId], references: [id], onDelete: SetNull)
+  redirectOverrides Json?
+
+  // ── Company → Admin approval workflow ──
+  // Existing and admin/manager-created projects default to APPROVED. Company submissions start PENDING.
+  approval        ApprovalStatus @default(APPROVED)
+  submittedById   String?
+  submittedBy     User?          @relation("SubmittedProjects", fields: [submittedById], references: [id], onDelete: SetNull)
+  submittedAt     DateTime?
+  reviewedBy      String?        // email of the admin who approved / rejected
+  reviewedAt      DateTime?
+  reviewNote      String?        // reason shown to the company when rejected
+  linkCheckedAt   DateTime?
+  linkCheckOk     Boolean?
+  linkCheckNote   String?
+
+  respondents Respondent[]
+  events      MonitorEvent[]
+}
+
+enum ProjectStatus {
+  Live
+  Paused
+  Closed
+}
+
+// DRAFT   = the company has its redirect URLs but has not given its survey link yet (invisible to the admin)
+// PENDING = survey link submitted, waiting for the admin
+enum ApprovalStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ── Respondents ───────────────────────────────────────────────────────────────
+
+model Respondent {
+  id         String           @id @default(cuid())
+  rid        String           // respondent ID (from panel or generated)
+  pid        String
+  project    Project          @relation(fields: [pid], references: [id], onDelete: Cascade)
+  status     RespondentStatus @default(invited)
+  source     String           @default("open") // "invite" | "open"
+  invitedAt  DateTime?
+  openedAt   DateTime?
+  endedAt    DateTime?
+  loi        Float?
+  opens      Int              @default(0)
+
+  // The panel this respondent came from (fixed when they open the survey), so the outcome goes back to the same panel.
+  panelId    String?
+  panel      Panel?           @relation(fields: [panelId], references: [id], onDelete: SetNull)
+
+  // Set when an employee started this survey through their dashboard; the redirect updates this row.
+  userId     String?
+  user       User?            @relation("EmployeeAttempts", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([pid, rid])
+  @@unique([pid, userId]) // one attempt per employee per survey (NULLs are allowed many times)
+  @@index([pid])
+  @@index([pid, status])   // grouped counts on the dashboard
+  @@index([status])
+  @@index([openedAt])      // live activity chart
+  @@index([endedAt])
+  @@index([userId])
+  @@index([panelId])
+}
+
+enum RespondentStatus {
+  invited
+  started
+  completed
+  terminated
+  overquota
+  security
+  dropped
+}
+
+// ── Events ────────────────────────────────────────────────────────────────────
+
+model MonitorEvent {
+  id        String   @id @default(cuid())
+  pid       String
+  project   Project  @relation(fields: [pid], references: [id], onDelete: Cascade)
+  rid       String
+  type      String   // opened | completed | terminated | overquota | security | dropped | duplicate
+  loi       Float?
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([pid])
+  @@index([createdAt])
+}
+
+

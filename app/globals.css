@@ -1,0 +1,125 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Two themes, both driven by variables: light (default) and black.
+   Status colours are muted and shifted lighter on dark surfaces to keep contrast. */
+/* Light = "Maison": warm ivory surfaces, deep emerald ink, antique-gold accents. */
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --background: 40 33% 95%;
+  --foreground: 165 22% 12%;
+  --card: 42 40% 99%;
+  --border: 38 22% 84%;
+  --muted: 40 28% 92%;
+  --muted-foreground: 165 9% 38%;
+  --primary: 164 52% 20%;
+  --primary-foreground: 42 50% 96%;
+  --gold: 40 52% 46%;
+  --destructive: 350 55% 38%;
+  --success: 158 55% 24%;
+  --warning: 32 78% 34%;
+  --ring: 40 52% 46%;
+  --chrome: 165 38% 9%;
+  --chrome-foreground: 42 40% 94%;
+  --chrome-border: 165 22% 17%;
+  --chrome-muted: 40 14% 64%;
+  --st-complete: 158 52% 27%;
+  --st-terminate: 350 50% 42%;
+  --st-overquota: 33 75% 40%;
+  --st-security: 280 24% 42%;
+  --st-opened: 196 48% 34%;
+  --st-progress: 214 45% 38%;
+  --st-dropped: 28 10% 46%;
+  --st-unopened: 38 10% 58%;
+  --grid: #e6dfd0;
+  --tick: #6b6a5e;
+  --cursor: #f1ebdd;
+}
+
+:root[data-theme="black"] {
+  color-scheme: dark;
+  --background: 0 0% 0%;
+  --foreground: 0 0% 95%;
+  --card: 0 0% 4%;
+  --border: 0 0% 16%;
+  --muted: 0 0% 8%;
+  --muted-foreground: 0 0% 72%;
+  --primary: 210 88% 70%;
+  --primary-foreground: 0 0% 4%;
+  --gold: 40 70% 68%;
+  --destructive: 354 82% 70%;
+  --success: 156 68% 60%;
+  --warning: 36 92% 64%;
+  --ring: 210 88% 70%;
+  --chrome: 0 0% 0%;
+  --chrome-foreground: 0 0% 94%;
+  --chrome-border: 0 0% 16%;
+  --chrome-muted: 0 0% 72%;
+  --st-complete: 156 68% 60%;
+  --st-terminate: 354 78% 70%;
+  --st-overquota: 36 90% 64%;
+  --st-security: 266 62% 78%;
+  --st-opened: 200 82% 68%;
+  --st-progress: 210 86% 70%;
+  --st-dropped: 28 24% 70%;
+  --st-unopened: 0 0% 66%;
+  --grid: #1b1b1b;
+  --tick: #b8b8b8;
+  --cursor: #090909;
+}
+
+* { border-color: hsl(var(--border)); }
+html { scroll-behavior: smooth; }
+body {
+  background: radial-gradient(ellipse at 90% -10%, hsl(var(--gold) / .10), transparent 45%), hsl(var(--background));
+  color: hsl(var(--foreground)); font-size: 12.5px; -webkit-font-smoothing: antialiased;
+  transition: background-color .3s ease, color .3s ease;
+}
+:root[data-theme="black"] body { background: hsl(var(--background)); }
+::selection { background: hsl(var(--primary) / .22); }
+.tabular { font-variant-numeric: tabular-nums; }
+a, button:not(.ui-button), [role="tab"], [role="radio"] { transition: color .18s ease, background-color .18s ease, border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+button:not(:disabled):active { transform: scale(.985); }
+tbody tr { transition: background-color .18s ease, box-shadow .18s ease; }
+
+/* Keep page wrappers free of transforms: fixed dialogs live inside them. */
+@keyframes route-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes item-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dialog-enter { from { opacity: 0; transform: translateY(12px) scale(.975); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes toast-enter { from { opacity: 0; transform: translate3d(18px,-6px,0) scale(.98); } to { opacity: 1; transform: translate3d(0,0,0) scale(1); } }
+@keyframes skeleton-shimmer { to { background-position: -200% 0; } }
+.route-enter { animation: route-enter .42s cubic-bezier(.2,.75,.25,1) both; }
+.route-enter > * > :nth-child(-n+6) { animation: item-enter .34s cubic-bezier(.2,.75,.25,1) both; }
+.route-enter > * > :nth-child(1) { animation-delay: .03s; }
+.route-enter > * > :nth-child(2) { animation-delay: .07s; }
+.route-enter > * > :nth-child(3) { animation-delay: .11s; }
+.route-enter > * > :nth-child(4) { animation-delay: .15s; }
+.route-enter > * > :nth-child(5) { animation-delay: .19s; }
+.route-enter > * > :nth-child(6) { animation-delay: .23s; }
+.ui-overlay { animation: fade-in .18s ease-out both; backdrop-filter: blur(3px); }
+.ui-dialog-panel { animation: dialog-enter .24s cubic-bezier(.2,.8,.2,1) both; transform-origin: center; }
+.ui-toast { animation: toast-enter .28s cubic-bezier(.2,.8,.2,1) both; }
+.ui-skeleton { background: linear-gradient(105deg, hsl(var(--muted)) 30%, hsl(var(--foreground) / .08) 45%, hsl(var(--muted)) 60%); background-size: 200% 100%; animation: skeleton-shimmer 1.6s ease-in-out infinite; }
+.ui-card { transition: border-color .22s ease, box-shadow .22s ease, background-color .22s ease; }
+.ui-card:hover { border-color: hsl(var(--gold) / .45); box-shadow: 0 10px 28px hsl(165 30% 10% / .06), 0 0 24px hsl(var(--gold) / .035); }
+:root[data-theme="light"] .ui-card, :root:not([data-theme]) .ui-card { box-shadow: 0 1px 0 hsl(var(--gold) / .12), 0 1px 3px hsl(165 30% 10% / .04); }
+h1, .font-display { font-family: "Cormorant Garamond", "Playfair Display", Georgia, serif; letter-spacing: .005em; }
+.ui-button svg { transition: transform .2s ease; }
+.ui-button:hover svg { transform: scale(1.08); }
+.ui-field { transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease; }
+.ui-field:focus-visible { border-color: hsl(var(--ring) / .75); box-shadow: 0 0 0 3px hsl(var(--ring) / .14); }
+select option { background-color: hsl(var(--card)); color: hsl(var(--foreground)); }
+select option:checked { background-color: hsl(var(--muted)); color: hsl(var(--foreground)); }
+.nav-link::after { transition: transform .24s cubic-bezier(.2,.8,.2,1); }
+
+@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 hsl(var(--st-complete) / .55); } 70% { box-shadow: 0 0 0 6px hsl(var(--st-complete) / 0); } 100% { box-shadow: 0 0 0 0 hsl(var(--st-complete) / 0); } }
+.live-dot { animation: live-pulse 1.8s infinite; }
+@keyframes row-in { from { background-color: hsl(var(--primary) / .16); } to { background-color: transparent; } }
+.row-new { animation: row-in 2.4s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  html { scroll-behavior: auto; }
+}

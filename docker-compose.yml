@@ -1,0 +1,18 @@
+services:
+  surveyhub:
+    build: .
+    image: surveyhub:latest
+    container_name: surveyhub
+    restart: unless-stopped
+    init: true                      # clean SIGTERM handling: data is flushed on `docker stop`
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:3000:3000"       # reachable only from this server; put a reverse proxy (Caddy/nginx) in front for HTTPS
+    volumes:
+      - surveyhub-data:/data        # accounts, projects, respondents and backups live here
+    stop_grace_period: 20s
+
+volumes:
+  surveyhub-data:

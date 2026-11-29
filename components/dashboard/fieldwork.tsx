@@ -1,0 +1,102 @@
+"use client";
+import { useCallback, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { Download, Plus, Search } from "lucide-react";
+import { Button, Card, Select, Skeleton, Toast } from "@/components/ui";
+import { Kpis } from "@/components/dashboard/kpis";
+import { DispositionChart, IrLoiChart } from "@/components/dashboard/charts";
+import { ProjectTable, type Sort, type SortKey } from "@/components/dashboard/project-table";
+
+// Dialogs are code-split and start loading the moment the pointer reaches the button that opens them.
+const loadSurveyDialog = () => import("@/components/dashboard/survey-dialog").then((m) => m.SurveyDialog);
+const loadProjectDialog = () => import("@/components/dashboard/project-dialog").then((m) => m.ProjectDialog);
+const SurveyDialog = dynamic(loadSurveyDialog, { ssr: false });
+const ProjectDialog = dynamic(loadProjectDialog, { ssr: false });
+import { clicks, irOf, summarize, type IrFormula } from "@/lib/metrics";
+import { deleteProject, useReady, useStore } from "@/lib/store";
+import { useAuth } from "@/components/auth";
+import type { Notice, Project, Status } from "@/lib/types";
+
+type Dialog = null | { kind: "project" | "survey"; id?: string };
+
+export function Fieldwork() {
+  const { projects, snapshot, error } = useStore();
+  const { can } = useAuth();
+  const ready = useReady();
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<"All" | Status>("All");
+  const [formula, setFormula] = useState<IrFormula>("standard");
+  const [sort, setSort] = useState<Sort>({ key: "id", asc: true });
+  const [mode, setMode] = useState<"count" | "percent">("count");
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const closeNotice = useCallback(() => setNotice(null), []);
+  const closeDialog = useCallback(() => setDialog(null), []);
+
+  const list = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    const value = (p: Project) => (sort.key === "ir" ? irOf(p, formula) : sort.key === "clicks" ? clicks(p) : p[sort.key]);
+    return projects
+      .filter((p) => (status === "All" || p.status === status) && (!term || `${p.id} ${p.name} ${p.client}`.toLowerCase().includes(term)))
+      .sort((a, b) => {
+        const x = value(a), y = value(b);
+        const c = typeof x === "string" ? x.localeCompare(String(y)) : Number(x) - Number(y);
+        return sort.asc ? c : -c;
+      });
+  }, [projects, q, status, formula, sort]);
+  const fieldwork = useMemo(() => list.filter((p) => p.approval !== "DRAFT"), [list]); // surveys still waiting for the company's link have no traffic and would inflate the target
+  const sum = useMemo(() => summarize(fieldwork, formula), [fieldwork, formula]);
+  const projectNames = useMemo(() => Object.fromEntries(fieldwork.map((p) => [p.id, p.name])), [fieldwork]);
+
+  if (error && !ready) return (
+    <Card className="p-8 text-center text-[12px] text-muted-foreground">Cannot reach the Vornqis server. Check that it is running, then reload.</Card>
+  );
+  if (!ready) return (
+    <div className="space-y-4">
+      <Skeleton className="h-9 w-48" />
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-6">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-28" />)}</div>
+      <div className="grid gap-4 lg:grid-cols-2"><Skeleton className="h-80" /><Skeleton className="h-80" /></div>
+    </div>
+  );
+
+  const onSort = (key: SortKey) => setSort((s) => ({ key, asc: s.key === key ? !s.asc : true }));
+  const onDelete = (id: string) => { if (confirm(`Delete ${id}? This cannot be undone.`)) deleteProject(id); };
+  const exportXlsx = () => import("@/lib/export-xlsx").then((m) => m.downloadFieldworkXlsx(list, formula));
+  const warmExport = () => { void import("@/lib/export-xlsx"); void import("exceljs"); }; // fetch the Excel code while the pointer is still on the button
+
+  return (
+    <div className="space-y-4">
+      <Card className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search ID, name or client" aria-label="Search projects"
+              className="h-8 w-full rounded border bg-muted/50 pl-9 pr-3 text-[12px] focus:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          </div>
+          <Select className="w-36" value={status} onChange={(e) => setStatus(e.target.value as "All" | Status)} aria-label="Status filter">
+            <option value="All">All statuses</option><option value="Live">Live</option><option value="Closed">Closed</option><option value="Paused">Paused</option>
+          </Select>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" warm={warmExport} disabled={!list.length} onClick={exportXlsx}><Download className="h-4 w-4" /> Export Excel</Button>
+          {can("survey.create") && <Button warm={loadSurveyDialog} onClick={() => setDialog({ kind: "survey" })}><Plus className="h-4 w-4" /> New survey</Button>}
+        </div>
+      </Card>
+
+      <Kpis s={sum} formula={formula} onFormula={setFormula} projectNames={projectNames} />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <DispositionChart list={fieldwork} mode={mode} onMode={setMode} />
+        <IrLoiChart list={fieldwork} formula={formula} />
+      </div>
+
+      <ProjectTable list={list} total={projects.length} formula={formula} sort={sort} stats={snapshot?.stats ?? {}} onSort={onSort}
+        onLinks={(id) => setDialog({ kind: "survey", id })} onEdit={(id) => setDialog({ kind: "project", id })} onDelete={onDelete}
+        warmLinks={loadSurveyDialog} warmEdit={loadProjectDialog} canLinks={can("survey.create")} canEdit={can("project.write")} canDelete={can("project.delete")} />
+
+      {dialog?.kind === "project" && <ProjectDialog key={dialog.id} id={dialog.id} onClose={closeDialog} />}
+      {dialog?.kind === "survey" && <SurveyDialog key={dialog.id ?? "new"} pid={dialog.id} onClose={closeDialog} onResult={setNotice} />}
+      <Toast notice={notice} onClose={closeNotice} />
+    </div>
+  );
+}
