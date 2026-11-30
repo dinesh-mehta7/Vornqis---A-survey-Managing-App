@@ -1,11 +1,11 @@
-// End-of-survey redirect: /r?pid=SH-101&status=complete&rid=abc&loi=11.5
+// Shared end-of-survey redirect: /r?status=[STATUS]&rid=[RESP_ID]&loi=[LOI_MIN]. Optional pid is supported for older setups.
 // 1. Records the outcome in the background (retrying if the database drops the connection, so a finished respondent
 //    is never lost to a network hiccup).
 // 2. Sends the respondent back to the panel company: the panel's saved Complete / Terminate / Overquota / Security
 //    URL with the respondent's ID filled in. If there is no panel URL to use (employee attempt, project without a panel,
 //    URL not set yet), shows the neutral thank-you page instead.
 import { NextResponse } from "next/server";
-import { endRedirect, entryProject, isEndStatus, recordEndLater } from "@/lib/server/db";
+import { endRedirect, entryProject, isEndStatus, projectIdForRid, recordEndLater } from "@/lib/server/db";
 import { html } from "@/lib/server/page";
 import { clientIp, rateLimited } from "@/lib/server/auth";
 import { later } from "@/lib/server/background";
@@ -17,9 +17,14 @@ export async function GET(req: Request) {
   const ip = clientIp(req);
   if (ip && rateLimited(`end:${ip}`, 600, 60_000)) return html("Too many requests", "Please wait a moment and try again.", false, 429);
   const q = new URL(req.url).searchParams;
-  const pid = q.get("pid")?.trim() ?? "";
+  let pid = q.get("pid")?.trim() ?? "";
   const invalid = () => html("This link is not valid", "Please contact the person who sent you the survey.", false, 400);
-  if (!pid || !isEndStatus(q.get("status"))) return invalid();
+  if (!isEndStatus(q.get("status")) || !q.get("rid")) return invalid();
+
+  if (!pid) {
+    try { pid = await projectIdForRid(q.get("rid")) ?? ""; } catch { /* handled as an unrecognized respondent below */ }
+  }
+  if (!pid) return html("Survey not identified", "This respondent ID is not linked to one survey. Please contact the person who sent you the survey.", false, 400);
 
   let known = true; // if the database cannot answer right now, trust the link and let the retry sort it out
   try { known = (await entryProject(pid)) !== null; } catch { /* unreachable: keep going */ }

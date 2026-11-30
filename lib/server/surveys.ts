@@ -42,9 +42,12 @@ async function nextProjectId(): Promise<string> {
 }
 
 // ── Step 1 ──────────────────────────────────────────────────────────────────────
-/** Creates the survey (DRAFT, no link yet) and returns its ID. The redirect URLs follow from the ID alone, so they are ready at once. */
+/** Creates a survey from the company's configured link, assigns an internal ID, and starts tracking automatically. */
 export async function createSurvey(u: Pick<User, "email">, input: SurveyInput): Promise<Ok<{ id: string }>> {
   const p = parseBasics(input); if (!p.ok) return p;
+  const surveyUrl = String(input.surveyUrl ?? "").trim();
+  if (!surveyUrl) return fail("Paste the company's survey link.");
+  if (!validSurveyUrl(surveyUrl)) return fail("The survey link must be a full http(s) address without a username or password.");
   for (let attempt = 0; attempt < 5; attempt++) {
     const id = await nextProjectId();
     try {
@@ -52,6 +55,10 @@ export async function createSurvey(u: Pick<User, "email">, input: SurveyInput): 
       await audit(u.email, "survey.create", `${id} · ${p.data.name} · ${p.data.client}`);
       forgetProjects();
       notify();
+      const linked = await attachLink(u, id, { surveyUrl, ridParam: input.ridParam });
+      if (!linked.ok) return linked;
+      const started = await startAwardedProject(u, id);
+      if (!started.ok) return started;
       return { ok: true, id };
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") continue; // two requests raced for the same ID

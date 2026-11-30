@@ -4,20 +4,20 @@ Fieldwork dashboard with **automatic live respondent monitoring** for market-res
 
 Multi-user (Admin, Manager, Company, Employee). Setting up a survey takes three steps and there is nothing to approve.
 
-## The survey flow (three steps, no approval)
+## The survey flow (one shared callback, no approval)
 
 ```
 YOU                                   COMPANY                          RESPONDENTS                 THIS SYSTEM
-1. New survey  ─ 4 redirect URLs ───▶ sets them on its platform
-   (built by the app, nothing to set)
-2.                                    sends its ACTIVE survey link ──▶ you paste it, Save   ─▶ survey goes live by itself
+1. Share the same callback ───▶ company sets it for every outcome
+2.                                    sends its configured survey link ─▶ paste link; ID created,
+                                                                            tracking starts
 3. Send the MAIN LINK  {base}/s/SH-101 ────────────────────────────▶ open it, fill the survey
-                                      its platform redirects to /r ──────────────────────────▶ status updates live, no refresh
+                                      platform returns to /r ─────────────────────────────────▶ status updates live
 ```
 
-1. **New survey** (Dashboard → *New survey*): enter the survey name, the company and the completes needed. The survey gets an ID (`SH-101`) and the app builds the **four outcome redirect URLs** (Complete, Terminate, Overquota, Security Terminate) from it, using your public address automatically. Press **Copy message for the company**: one text with all four URLs and instructions, ready to paste into an email. The survey is a **Draft** ("Awaiting company link"): entry links and redirects are ignored until step 2, so nothing is counted by accident.
-2. The company sets the URLs on its survey platform and sends you its **active survey link**. Open the survey (**Set up**), paste the link, press **Save link and go live**. The app finds the respondent-ID parameter in the link on its own (`?id=[ID]`, `?rid=`, `{rid}`, ...), checks that the link is reachable (informational: a link that blocks bots still goes live), and the survey becomes **Active**. No review, no approval.
-3. The dialog now shows the **main link** `{your address}/s/SH-101`. Send that to respondents. They land on the company's survey with a personal ID added; the open is recorded. When the company's platform redirects to the outcome URL (or posts to `/api/hit`), the respondent's status changes on screen by itself over the live stream: In progress → Completed / Terminated / Overquota / Security, plus counts, LOI and the live monitor. Nobody has to do anything.
+1. Share the one reusable callback from Dashboard → **New survey**. Every company can configure it once for all outcomes. Their platform replaces `[STATUS]` with `complete`, `terminate`, `overquota` or `security`, and `[RESP_ID]` with the respondent ID it receives from our main link. SurveyHub adds a project marker to this ID so the shared callback can route it without a `pid` parameter; the company must return it unchanged.
+2. Paste the company's configured **active survey link** in **New survey**. SurveyHub infers a name/company where possible, creates its internal project ID, asks for missing details such as completes needed, checks the link and starts tracking automatically.
+3. Send respondents the generated **main link** `{your address}/s/SH-101`. SurveyHub adds a respondent ID and project marker when they enter. The same callback resolves their project from that ID, so no project ID is needed in the company's redirect setup.
 
 If the company later sends a new link, press **Company sent a new link** in the same dialog.
 
@@ -32,7 +32,7 @@ If the company later sends a new link, press **Company sent a new link** in the 
 A **panel company** sends its respondents to us and wants them back afterwards. Each panel gives us its own **Complete, Terminate and Quota Full** URLs (and optionally a Security URL). They are different for every panel, so they are stored **per panel**, once, and reused:
 
 ```
-PANEL  →  /s/SH-101?panel=acme&rid=[PID]  →  SURVEY PLATFORM  →  /r?pid=SH-101&status=complete&rid=...  →  PANEL's own Complete URL (+ ID)
+PANEL  →  /s/SH-101?panel=acme&rid=[PID]  →  SURVEY PLATFORM  →  shared /r?status=[STATUS]&rid=...  →  PANEL's own Complete URL (+ ID)
 ```
 
 1. **Panels** (admin / project manager): add the company and its redirect URL once. Most panels give just **one URL**: paste it, and we add the outcome as `status=complete|terminate|overquota|security` (or at `[STATUS]`). Separate Complete / Terminate / Quota Full URLs are optional, for panels that give different ones. A URL can contain `[PID]` (also `[RID]`, `{rid}`, `[RESP_ID]`) where the panel wants the respondent's ID; a URL without one gets the ID appended as `?<ID parameter>=<id>` (default `pid`, set per panel).
@@ -169,7 +169,7 @@ Completes and terminates can only be known if the survey platform reports them, 
 | Endpoint | Access | Purpose |
 |---|---|---|
 | `GET /s/:pid?panel=&rid=` | public | Tracked entry link. Records the open (and the panel), 302 to the survey |
-| `GET /r?pid=&status=&rid=&loi=` | public | End-of-survey redirect: records the outcome, then 302 to the panel's URL (thank-you page if none) |
+| `GET /r?status=&rid=&loi=` | public | Shared end-of-survey redirect: resolves the project from the tracked respondent ID, records the outcome, then 302 to the panel's URL (thank-you page if none); optional `pid` remains supported |
 | `GET/POST/DELETE /api/panels…` | admin, manager (delete: admin) | Panel companies and their saved redirect URLs |
 | `GET/POST /api/hit` | public, or `HIT_SECRET` | Same as `/r`, JSON response, for server postbacks |
 | `GET /api/health` | public | Liveness probe |

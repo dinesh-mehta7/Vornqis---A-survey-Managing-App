@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { Download, Plus, Search } from "lucide-react";
-import { Button, Card, Select, Skeleton, Toast } from "@/components/ui";
+import { CalendarDays, Download, Plus, Search } from "lucide-react";
+import { Button, Card, DatePicker, Dialog, Input, Select, Skeleton, Toast } from "@/components/ui";
 import { Kpis } from "@/components/dashboard/kpis";
 import { DispositionChart, IrLoiChart } from "@/components/dashboard/charts";
 import { ProjectTable, type Sort, type SortKey } from "@/components/dashboard/project-table";
@@ -29,6 +29,10 @@ export function Fieldwork() {
   const [sort, setSort] = useState<Sort>({ key: "id", asc: true });
   const [mode, setMode] = useState<"count" | "percent">("count");
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const closeNotice = useCallback(() => setNotice(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
@@ -67,8 +71,28 @@ export function Fieldwork() {
     const r = await saveProject({ ...project, paymentStatus, expectedPaymentDate });
     if (!r.ok) setNotice({ tone: "danger", title: "Payment details not saved", body: r.error ?? "Could not save payment details." });
   };
-  const exportXlsx = () => import("@/lib/export-xlsx").then((m) => m.downloadFieldworkXlsx(list, formula));
-  const warmExport = () => { void import("@/lib/export-xlsx"); void import("exceljs"); }; // fetch the Excel code while the pointer is still on the button
+  const warmExport = () => { void import("@/lib/export-xlsx"); void import("exceljs"); };
+  const exportXlsx = async () => {
+    setExporting(true);
+    try {
+      let reportProjects = list;
+      if (exportFrom || exportTo) {
+        const response = await fetch("/api/exports/fieldwork", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: list.map((p) => p.id), from: exportFrom || null, to: exportTo || null }),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(String(result.error ?? "Excel export could not be created."));
+        reportProjects = result.projects as Project[];
+      }
+      const period = exportFrom || exportTo ? `${exportFrom || "Beginning"} to ${exportTo || "Today"}` : "All activity";
+      const m = await import("@/lib/export-xlsx");
+      await m.downloadFieldworkXlsx(reportProjects, formula, period);
+      setExportOpen(false);
+    } catch (e) {
+      setNotice({ tone: "danger", title: "Excel export failed", body: e instanceof Error ? e.message : "Please try again." });
+    } finally { setExporting(false); }
+  };
 
   return (
     <div className="space-y-4">
@@ -84,7 +108,7 @@ export function Fieldwork() {
           </Select>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" warm={warmExport} disabled={!list.length} onClick={exportXlsx}><Download className="h-4 w-4" /> Export Excel</Button>
+          <Button variant="outline" warm={warmExport} disabled={!list.length} onClick={() => setExportOpen(true)}><Download className="h-4 w-4" /> Export Excel</Button>
           {can("survey.create") && <Button warm={loadSurveyDialog} onClick={() => setDialog({ kind: "survey" })}><Plus className="h-4 w-4" /> New survey</Button>}
         </div>
       </Card>
@@ -99,6 +123,32 @@ export function Fieldwork() {
       <ProjectTable list={list} total={projects.length} formula={formula} sort={sort} stats={snapshot?.stats ?? {}} onSort={onSort} onPayment={onPayment}
         onLinks={(id) => setDialog({ kind: "survey", id })} onEdit={(id) => setDialog({ kind: "project", id })} onDelete={onDelete}
         warmLinks={loadSurveyDialog} warmEdit={loadProjectDialog} canLinks={can("survey.create")} canEdit={can("project.write")} canDelete={can("project.delete")} />
+
+      <Dialog open={exportOpen} onClose={() => setExportOpen(false)} title="Export Excel">
+        <div className="space-y-4">
+          <div className="rounded-lg border bg-muted/40 p-3">
+            <p className="text-xs font-medium">Activity date range</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">The workbook includes outcomes with an invite, open, or completion timestamp in this period. Leave both dates empty to include all activity.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[7, 30, 90].map((days) => <Button key={days} size="sm" variant="outline" onClick={() => {
+              const today = new Date(); const end = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+              const fromDate = new Date(today); fromDate.setDate(today.getDate() - (days - 1));
+              const start = new Date(fromDate.getTime() - fromDate.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+              setExportFrom(start); setExportTo(end);
+            }}>Last {days} days</Button>)}
+            <Button size="sm" variant="ghost" onClick={() => { setExportFrom(""); setExportTo(""); }}>All activity</Button>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <DatePicker label="From date" value={exportFrom} max={exportTo || undefined} onChange={setExportFrom} />
+            <DatePicker label="Through date" value={exportTo} min={exportFrom || undefined} onChange={setExportTo} />
+          </div>
+          <div className="flex justify-end gap-2 border-t pt-3">
+            <Button variant="outline" onClick={() => setExportOpen(false)} disabled={exporting}>Cancel</Button>
+            <Button onClick={exportXlsx} disabled={exporting}>{exporting ? <CalendarDays className="h-4 w-4 animate-pulse" /> : <Download className="h-4 w-4" />}{exporting ? "Preparing Excel…" : "Download Excel"}</Button>
+          </div>
+        </div>
+      </Dialog>
 
       {dialog?.kind === "project" && <ProjectDialog key={dialog.id} id={dialog.id} onClose={closeDialog} />}
       {dialog?.kind === "survey" && <SurveyDialog key={dialog.id ?? "new"} pid={dialog.id} onClose={closeDialog} onResult={setNotice} />}

@@ -17,21 +17,22 @@ const COLS = [
   { header: "Payment", key: "paymentStatus", width: 13 }, { header: "Expected payment date", key: "expectedPaymentDate", width: 22, d: "dd mmm yyyy" },
 ] as const;
 
-export async function buildFieldworkWorkbook(list: Project[], formula: IrFormula, when = new Date()) {
+export async function buildFieldworkWorkbook(list: Project[], formula: IrFormula, when = new Date(), period = "All activity") {
   const { Workbook } = await import("exceljs");
   const wb = new Workbook();
   wb.creator = "VORNQIS"; wb.created = when;
-  const ws = wb.addWorksheet("Fieldwork", { views: [{ state: "frozen", ySplit: 5, showGridLines: false }], pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const ws = wb.addWorksheet("Fieldwork", { views: [{ state: "frozen", ySplit: 6, showGridLines: false }], pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   ws.columns = COLS.map((c) => ({ key: c.key, width: c.width }));
 
   // Title block: label and value sit in separate cells.
   ws.getCell("A1").value = "VORNQIS · Fieldwork report"; ws.getCell("A1").font = { name: "Calibri", size: 16, bold: true, color: { argb: INK } };
   ws.getCell("A2").value = "Generated"; ws.getCell("B2").value = when; ws.getCell("B2").numFmt = "dd mmm yyyy, hh:mm"; ws.getCell("B2").alignment = { horizontal: "left" };
   ws.getCell("A3").value = "IR formula"; ws.getCell("B3").value = formula === "standard" ? "Completes ÷ (Completes + Terminates)" : "Completes ÷ (Completes + Terminates + Overquota)";
-  for (const a of ["A2", "A3"]) ws.getCell(a).font = { bold: true, color: { argb: "FF6B6A5E" } };
+  ws.getCell("A4").value = "Activity period"; ws.getCell("B4").value = period;
+  for (const a of ["A2", "A3", "A4"]) ws.getCell(a).font = { bold: true, color: { argb: "FF6B6A5E" } };
   ws.getRow(1).height = 26;
 
-  const HEAD = 5, first = HEAD + 1, last = HEAD + list.length;
+  const HEAD = 6, first = HEAD + 1, last = HEAD + list.length;
   const head = ws.getRow(HEAD); head.height = 30;
   COLS.forEach((c, i) => {
     const cell = head.getCell(i + 1);
@@ -73,8 +74,8 @@ export async function buildFieldworkWorkbook(list: Project[], formula: IrFormula
   return wb;
 }
 
-export async function downloadFieldworkXlsx(list: Project[], formula: IrFormula) {
-  const wb = await buildFieldworkWorkbook(list, formula);
+export async function downloadFieldworkXlsx(list: Project[], formula: IrFormula, period = "All activity") {
+  const wb = await buildFieldworkWorkbook(list, formula, new Date(), period);
   const buf = await wb.xlsx.writeBuffer();
   const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   const a = document.createElement("a");

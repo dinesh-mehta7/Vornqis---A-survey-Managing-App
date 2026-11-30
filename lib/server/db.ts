@@ -273,6 +273,12 @@ export async function purgeTestData(onlyPid?: string): Promise<number> {
 
 const res = (code: RedirectResult["code"], tone: RedirectResult["tone"], title: string, body: string): RedirectResult => ({ code, tone, title, body });
 export const cleanRid = (v: string | null | undefined) => (v ?? "").trim().slice(0, 64).replace(/[^\w.\-:@]/g, "");
+const callbackRidPrefix = (pid: string) => `P${pid}.`;
+const ridForProject = (pid: string, ridIn: string | null) => {
+  const rid = cleanRid(ridIn);
+  const prefix = callbackRidPrefix(pid);
+  return rid.startsWith(prefix) ? rid.slice(prefix.length) : rid;
+};
 
 export interface OpenResult { result: RedirectResult; project?: Project; rid?: string; redirectTo?: string }
 
@@ -322,6 +328,16 @@ async function withRetry<T>(what: string, fn: () => Promise<T>): Promise<T | nul
 export const recordOpenLater = (pid: string, rid: string, panel?: string | null) => withRetry("open could not be recorded", () => recordOpen(pid, rid, { panel }));
 export const recordEndLater = (pid: string, status: string | null, rid: string | null, loi: string | null) => withRetry("end status could not be recorded", () => recordEnd(pid, status, rid, loi));
 
+/** Resolve the shared callback by respondent ID. Ambiguous IDs require an explicit project ID. */
+export async function projectIdForRid(ridIn: string | null): Promise<string | null> {
+  const rid = cleanRid(ridIn);
+  if (!rid) return null;
+  const encoded = /^P([\w.-]{1,40})\./.exec(rid);
+  if (encoded) return encoded[1];
+  const rows = await prisma.respondent.findMany({ where: { rid }, select: { pid: true }, take: 2 });
+  return rows.length === 1 ? rows[0].pid : null;
+}
+
 export async function recordOpen(pid: string, ridIn: string | null, opts: { prefetch?: boolean; panel?: string | null } = {}): Promise<OpenResult> {
   const p = await prisma.project.findFirst({ where: { id: { equals: pid, mode: "insensitive" } } });
   if (!p) return { result: res("invalid", "danger", "Unknown project", `"${pid}" is not in your project list.`) };
@@ -361,17 +377,20 @@ export async function recordOpen(pid: string, ridIn: string | null, opts: { pref
 
 export async function recordEnd(pid: string | null, statusIn: string | null, ridIn: string | null, loiIn: string | null): Promise<RedirectResult> {
   const raw = statusIn?.trim().toLowerCase();
-  if (!pid?.trim() || !raw) return res("invalid", "danger", "Missing parameters", "A redirect needs both pid and status.");
+  if (!raw) return res("invalid", "danger", "Missing parameters", "A redirect needs a status.");
   const status = STATUS_ALIAS[raw] as RespondentStatus | undefined;
   if (!status) return res("invalid", "danger", "Unknown status", `"${raw}" is not complete, terminate, overquota or security.`);
-  const p = await prisma.project.findFirst({ where: { id: { equals: pid, mode: "insensitive" } } });
-  if (!p) return res("invalid", "danger", "Unknown project", `"${pid}" is not in your project list.`);
+  const callbackRid = cleanRid(ridIn) || `A${rand(9)}`;
+  const resolvedPid = pid?.trim() || await projectIdForRid(callbackRid);
+  if (!resolvedPid) return res("invalid", "danger", "Survey not identified", "This respondent ID is not linked to exactly one survey. Include pid or use a unique respondent ID.");
+  const rid = ridForProject(resolvedPid, callbackRid);
+  const p = await prisma.project.findFirst({ where: { id: { equals: resolvedPid, mode: "insensitive" } } });
+  if (!p) return res("invalid", "danger", "Unknown project", `"${resolvedPid}" is not in your project list.`);
 
   // DRAFT: the company's link has not arrived yet, so the company can only be testing its redirect URLs. Nothing is recorded until the link is saved.
   if (p.approval === "DRAFT") return res("invalid", "warning", "Survey link not saved yet", `${p.id} is still waiting for the company's survey link; the outcome was not recorded.`);
   if (p.status === "Awarded") return res("invalid", "warning", "Survey not started", `${p.id} is awarded, but fieldwork has not been started; the outcome was not recorded.`);
 
-  const rid = cleanRid(ridIn) || `A${rand(9)}`;
   const now = new Date();
   let r = await prisma.respondent.findUnique({ where: { pid_rid: { pid: p.id, rid } } });
 
@@ -436,9 +455,12 @@ export async function recordEnd(pid: string | null, statusIn: string | null, rid
  */
 export async function endRedirect(pid: string | null, statusIn: string | null, ridIn: string | null): Promise<string | null> {
   const status = STATUS_ALIAS[(statusIn ?? "").trim().toLowerCase()];
-  const rid = cleanRid(ridIn);
-  if (!pid?.trim() || !status || !rid) return null;
-  const project = await entryProject(pid.trim()).catch(() => null);
+  const callbackRid = cleanRid(ridIn);
+  if (!status || !callbackRid) return null;
+  const resolvedPid = pid?.trim() || await projectIdForRid(callbackRid);
+  if (!resolvedPid) return null;
+  const rid = ridForProject(resolvedPid, callbackRid);
+  const project = await entryProject(resolvedPid).catch(() => null);
   if (!project) return null;
 
   let seen: { status: string; panelId: string | null; userId: string | null } | null = null;
@@ -598,15 +620,91 @@ export async function linksCsv(pid: string, base: string): Promise<string | null
   return ["respondent_id,link,status", ...invites.map((r) => `${safe(r.rid)},${entryUrl(root, p.id, r.rid)},${r.status}`)].join("\n");
 }
 
-export async function respondentsCsv(pid: string, who?: Pick<User, "role">): Promise<string | null> {
+export async function respondentsCsv(pid: string, who?: Pick<User, "role">, range?: { from?: string | null; to?: string | null }): Promise<string | null> {
   const p = await prisma.project.findUnique({ where: { id: pid } });
   if (!p) return null;
   const withEmployee = !who || who.role === "admin" || who.role === "manager"; // never reveal employees to the company
   const q = (v: unknown) => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const rows = await prisma.respondent.findMany({ where: { pid }, include: { user: { select: { name: true } } }, orderBy: [{ endedAt: "desc" }, { openedAt: "desc" }] });
+  const from = range?.from && /^\d{4}-\d{2}-\d{2}$/.test(range.from) ? new Date(`${range.from}T00:00:00.000Z`) : undefined;
+  const to = range?.to && /^\d{4}-\d{2}-\d{2}$/.test(range.to) ? new Date(`${range.to}T00:00:00.000Z`) : undefined;
+  const inRange: Prisma.RespondentWhereInput = from || to ? { OR: (["invitedAt", "openedAt", "endedAt"] as const).map((field) => ({ [field]: { ...(from ? { gte: from } : {}), ...(to ? { lt: new Date(to.getTime() + 86_400_000) } : {}) } })) } : {};
+  const rows = await prisma.respondent.findMany({ where: { pid, ...inRange }, include: { user: { select: { name: true } } }, orderBy: [{ endedAt: "desc" }, { openedAt: "desc" }] });
   const lines = [`respondent_id,status,source,invited_at,opened_at,ended_at,loi_min,opens${withEmployee ? ",employee" : ""}`,
     ...rows.map((r) => [r.rid, r.status, r.source, r.invitedAt?.toISOString(), r.openedAt?.toISOString(), r.endedAt?.toISOString(), r.loi, r.opens, ...(withEmployee ? [r.user?.name ?? ""] : [])].map(q).join(","))];
   return lines.join("\n");
+}
+
+export async function respondentsWorkbook(pid: string, who?: Pick<User, "role">, range?: { from?: string | null; to?: string | null }) {
+  const p = await prisma.project.findUnique({ where: { id: pid }, select: { id: true, name: true } });
+  if (!p) return null;
+  const from = range?.from ? new Date(`${range.from}T00:00:00.000Z`) : undefined;
+  const to = range?.to ? new Date(new Date(`${range.to}T00:00:00.000Z`).getTime() + 86_400_000) : undefined;
+  const dateWhere: Prisma.RespondentWhereInput = from || to ? { OR: (["invitedAt", "openedAt", "endedAt"] as const).map((field) => ({ [field]: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } })) } : {};
+  const withEmployee = !who || who.role === "admin" || who.role === "manager";
+  const rows = await prisma.respondent.findMany({ where: { pid, ...dateWhere }, include: { user: { select: { name: true } } }, orderBy: [{ endedAt: "desc" }, { openedAt: "desc" }] });
+  const { Workbook } = await import("exceljs");
+  const wb = new Workbook(); wb.creator = "VORNQIS"; wb.created = new Date();
+  const ws = wb.addWorksheet("Respondents", { views: [{ state: "frozen", ySplit: 4, showGridLines: false }] });
+  const cols = [
+    ["Respondent ID", 25], ["Status", 16], ["Source", 16], ["Invited at", 23], ["Opened at", 23], ["Ended at", 23], ["LOI (min)", 13], ["Entries", 11],
+    ...(withEmployee ? [["Employee", 24] as [string, number]] : []),
+  ] as [string, number][];
+  ws.columns = cols.map(([header, width]) => ({ header, width }));
+  ws.mergeCells(1, 1, 1, cols.length);
+  ws.getCell(1, 1).value = `${p.id} · ${p.name} · Respondents`;
+  ws.getCell(1, 1).font = { name: "Calibri", size: 16, bold: true, color: { argb: "FF123B33" } };
+  ws.getCell(2, 1).value = "Activity period"; ws.getCell(2, 2).value = `${range?.from || "Beginning"} to ${range?.to || "Today"}`;
+  ws.getCell(3, 1).value = "Generated"; ws.getCell(3, 2).value = new Date(); ws.getCell(3, 2).numFmt = "dd mmm yyyy, hh:mm";
+  for (const rowNo of [2, 3]) ws.getCell(rowNo, 1).font = { bold: true, color: { argb: "FF6B6A5E" } };
+  const header = ws.getRow(4); header.height = 30;
+  cols.forEach(([label], i) => {
+    const c = header.getCell(i + 1); c.value = label;
+    c.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 };
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF123B33" } };
+    c.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    c.border = { bottom: { style: "medium", color: { argb: "FFB8923F" } } };
+  });
+  rows.forEach((r, index) => {
+    const values: (string | number | Date | null)[] = [r.rid, r.status, r.source === "invite" ? "Unique link" : "Open link", r.invitedAt, r.openedAt, r.endedAt, r.loi, r.opens, ...(withEmployee ? [r.user?.name ?? ""] : [])];
+    const row = ws.getRow(index + 5); row.height = 22;
+    values.forEach((value, i) => {
+      const c = row.getCell(i + 1); c.value = value;
+      c.alignment = { horizontal: "center", vertical: "middle" };
+      if (i >= 3 && i <= 5) c.numFmt = "dd mmm yyyy, hh:mm";
+      if (i === 6) c.numFmt = "0.0";
+      if (index % 2) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8F4EA" } };
+      c.border = { bottom: { style: "thin", color: { argb: "FFD9D1BE" } } };
+    });
+  });
+  if (rows.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + rows.length, column: cols.length } };
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** Outcome counts from respondent records whose invite, open or end timestamp falls within the export period. */
+export async function respondentCountsForRange(pids: string[], from: string | null, to: string | null) {
+  const start = from ? new Date(`${from}T00:00:00.000Z`) : undefined;
+  const end = to ? new Date(new Date(`${to}T00:00:00.000Z`).getTime() + 86_400_000) : undefined;
+  const where: Prisma.RespondentWhereInput = start || end ? { OR: (["invitedAt", "openedAt", "endedAt"] as const).map((field) => ({ [field]: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } })) } : {};
+  const groups = await prisma.respondent.groupBy({
+    by: ["pid", "status"],
+    where: { pid: { in: pids }, ...where },
+    _count: { _all: true, loi: true },
+    _avg: { loi: true },
+  });
+  const result: Record<string, { completes: number; terminates: number; overquota: number; securityTerminates: number; capturedLoi: number }> = {};
+  for (const pid of pids) result[pid] = { completes: 0, terminates: 0, overquota: 0, securityTerminates: 0, capturedLoi: 0 };
+  const loiTotals: Record<string, { sum: number; count: number }> = {};
+  for (const g of groups) {
+    const row = result[g.pid]; if (!row) continue;
+    if (g.status === "completed") {
+      row.completes += g._count._all;
+      if (g._avg.loi && g._count.loi) { const acc = loiTotals[g.pid] ??= { sum: 0, count: 0 }; acc.sum += g._avg.loi * g._count.loi; acc.count += g._count.loi; }
+    } else if (g.status === "terminated") row.terminates += g._count._all;
+    else if (g.status === "overquota") row.overquota += g._count._all;
+    else if (g.status === "security") row.securityTerminates += g._count._all;
+  }
+  for (const [pid, acc] of Object.entries(loiTotals)) if (acc.count) result[pid].capturedLoi = +(acc.sum / acc.count).toFixed(1);
+  return result;
 }
 
 // ── Test traffic ──────────────────────────────────────────────────────────────

@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Activity, Download, Play, Search } from "lucide-react";
-import { Button, Card, CardHeader, EmptyState, Input, Select, Skeleton, Toast } from "@/components/ui";
+import { Activity, CalendarDays, Download, Play, Search } from "lucide-react";
+import { Button, Card, CardHeader, DatePicker, Dialog, EmptyState, Input, Select, Skeleton, Toast } from "@/components/ui";
 import { EventRow } from "@/components/dashboard/activity-feed";
 import { tip } from "@/components/dashboard/charts";
 import { RESPONDENT, RESPONDENT_STATUS } from "@/lib/metrics";
@@ -49,6 +49,9 @@ export default function MonitorPage() {
   const [total, setTotal] = useState(0);
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
   const closeNotice = useCallback(() => setNotice(null), []);
   const prev = useRef<Map<string, string>>(new Map());
   const lastKey = useRef("");
@@ -132,7 +135,7 @@ export default function MonitorPage() {
             <option value="all">All projects</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.id} — {p.name}</option>)}
           </Select>
-          {selected && <a href={`/api/projects/${encodeURIComponent(selected.id)}/export`} download><Button variant="outline"><Download className="h-4 w-4" /> Export respondents</Button></a>}
+          {selected && <Button variant="outline" onClick={() => setExportOpen(true)}><Download className="h-4 w-4" /> Export Excel</Button>}
           {can("simulate") && <Button variant="outline" onClick={simulate} disabled={!projects.length} title="Plays test respondents through the real tracking path. Remove them later in Admin → Maintenance."><Play className="h-4 w-4" /> Simulate traffic</Button>}
         </div>
       </div>
@@ -191,26 +194,28 @@ export default function MonitorPage() {
         <Card className="overflow-hidden">
           <CardHeader title="By project" hint="Select a row to focus the monitor on it" />
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[1360px] table-fixed text-center text-xs tabular-nums">
+              <colgroup>{[90, 190, 110, 120, 110, 110, 110, 110, 90, 95, 95, 130].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
               <thead className="border-b bg-muted text-muted-foreground">
-                <tr>{["Project", "Distribution", "Not opened", "In progress", "Completed", "Terminated", "Dropped", "Open rate", "Completion", "Last activity"].map((h, i) => <th key={h} scope="col" className={cn("px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider", i >= 2 && "text-right")}>{h}</th>)}</tr>
+                <tr>{["Project ID", "Survey name", "Link", "Distribution", "Not opened", "In progress", "Completed", "Terminated", "Dropped", "Open rate", "Completion", "Last activity"].map((h) => <th key={h} scope="col" className="h-14 whitespace-normal px-3 py-2 text-center align-middle text-[10.5px] font-semibold uppercase tracking-wider">{h}</th>)}</tr>
               </thead>
               <tbody className="divide-y">
                 {projects.map((p) => {
                   const st = stats[p.id] ?? ZERO;
                   return (
                     <tr key={p.id} onClick={() => choose(p.id)} className="cursor-pointer hover:bg-muted/50">
-                      <td className="min-w-[14rem] px-3 py-3"><span className="font-mono font-medium text-primary">{p.id}</span> <span className="font-medium">{p.name}</span>
-                        <p className="mt-0.5 text-muted-foreground">{p.surveyUrl ? "Tracking on" : "No survey link"}</p></td>
-                      <td className="w-40 px-3 py-3"><StackBar s={st} className="h-2" /></td>
-                      <td className="tabular px-3 py-3 text-right text-st-unopened">{fmt(st.notOpened)}</td>
-                      <td className="tabular px-3 py-3 text-right font-semibold text-st-progress">{fmt(st.inProgress)}</td>
-                      <td className="tabular px-3 py-3 text-right font-semibold text-st-complete">{fmt(st.completed)}</td>
-                      <td className="tabular px-3 py-3 text-right text-st-terminate">{fmt(st.terminated)}</td>
-                      <td className="tabular px-3 py-3 text-right text-st-dropped">{fmt(st.dropped)}</td>
-                      <td className="tabular px-3 py-3 text-right">{rate(st.opened, st.total)}</td>
-                      <td className="tabular px-3 py-3 text-right">{rate(st.completed, st.opened)}</td>
-                      <td className="tabular whitespace-nowrap px-3 py-3 text-right text-muted-foreground">{timeAgo(st.lastAt, now)}</td>
+                      <td className="whitespace-nowrap px-3 py-4 font-mono font-semibold text-primary">{p.id}</td>
+                      <td className="px-3 py-4"><span className="line-clamp-2 font-medium">{p.name}</span></td>
+                      <td className="px-3 py-4"><span className={cn("inline-flex min-w-[68px] justify-center rounded px-2 py-1 text-[10px] font-semibold", p.surveyUrl ? "bg-st-complete/10 text-st-complete" : "bg-muted text-muted-foreground")}>{p.surveyUrl ? "Tracking" : "No link"}</span></td>
+                      <td className="px-3 py-4"><div className="mx-auto w-24"><StackBar s={st} className="h-2" /></div></td>
+                      <td className="px-3 py-4 text-st-unopened">{fmt(st.notOpened)}</td>
+                      <td className="px-3 py-4 font-semibold text-st-progress">{fmt(st.inProgress)}</td>
+                      <td className="px-3 py-4 font-semibold text-st-complete">{fmt(st.completed)}</td>
+                      <td className="px-3 py-4 text-st-terminate">{fmt(st.terminated)}</td>
+                      <td className="px-3 py-4 text-st-dropped">{fmt(st.dropped)}</td>
+                      <td className="px-3 py-4">{rate(st.opened, st.total)}</td>
+                      <td className="px-3 py-4">{rate(st.completed, st.opened)}</td>
+                      <td className="whitespace-nowrap px-3 py-4 text-muted-foreground">{timeAgo(st.lastAt, now)}</td>
                     </tr>
                   );
                 })}
@@ -264,6 +269,35 @@ export default function MonitorPage() {
         )}
       </Card>
 
+      {selected && <Dialog open={exportOpen} onClose={() => setExportOpen(false)} title="Export respondents">
+        <div className="space-y-4">
+          <div className="rounded-lg border bg-muted/40 p-3">
+            <p className="text-xs font-medium">{selected.id} · {selected.name}</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">Choose the activity period to include in the Excel workbook. Leave dates empty to export all respondents.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[7, 30, 90].map((days) => <Button key={days} size="sm" variant="outline" onClick={() => {
+              const today = new Date(); const end = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+              const startDate = new Date(today); startDate.setDate(today.getDate() - (days - 1));
+              const start = new Date(startDate.getTime() - startDate.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+              setExportFrom(start); setExportTo(end);
+            }}>Last {days} days</Button>)}
+            <Button size="sm" variant="ghost" onClick={() => { setExportFrom(""); setExportTo(""); }}>All dates</Button>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <DatePicker label="From date" value={exportFrom} max={exportTo || undefined} onChange={setExportFrom} />
+            <DatePicker label="Through date" value={exportTo} min={exportFrom || undefined} onChange={setExportTo} />
+          </div>
+          <div className="flex justify-end gap-2 border-t pt-3">
+            <Button variant="outline" onClick={() => setExportOpen(false)}>Cancel</Button>
+            <Button onClick={() => {
+              const query = exportFrom || exportTo ? `?${new URLSearchParams({ ...(exportFrom ? { from: exportFrom } : {}), ...(exportTo ? { to: exportTo } : {}) })}` : "";
+              window.location.assign(`/api/projects/${encodeURIComponent(selected.id)}/export${query}`);
+              setExportOpen(false);
+            }}><CalendarDays className="h-4 w-4" /> Download Excel</Button>
+          </div>
+        </div>
+      </Dialog>}
       <Toast notice={notice} onClose={closeNotice} />
     </div>
   );

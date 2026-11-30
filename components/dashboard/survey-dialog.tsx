@@ -9,7 +9,7 @@ import { AlertTriangle, Check, CheckCircle2, Circle, Copy, Mail, RefreshCw } fro
 import { Button, Dialog, Field, Input, Select } from "@/components/ui";
 import { BaseUrlField, Code, PlaceholderHelp, UrlRow, useBaseUrl } from "@/components/links";
 import { DISPOSITIONS } from "@/lib/metrics";
-import { companyMessage, entryTemplate, mainLink, outcomeUrl, PANEL_OUTCOMES, panelHasUrl, panelOutcomeRedirect, postbackUrl, RESP_ID, type OutcomeKey } from "@/lib/links";
+import { companyMessage, entryTemplate, fixedOutcomeUrl, mainLink, PANEL_OUTCOMES, panelHasUrl, panelOutcomeRedirect, postbackUrl, RESP_ID, suggestSurveyDetails, validSurveyUrl } from "@/lib/links";
 import { api, testRedirect, usePanels, useStore } from "@/lib/store";
 import { useNow } from "@/lib/hooks";
 import type { RedirectResult } from "@/lib/types";
@@ -44,6 +44,9 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   const b = useBaseUrl();
   const now = useNow(5000);
   const [pid, setPid] = useState<string | undefined>(start);
+  const [intakeUrl, setIntakeUrl] = useState("");
+  const [suggestedName, setSuggestedName] = useState("");
+  const [suggestedClient, setSuggestedClient] = useState("");
   const project = projects.find((p) => p.id === pid);
   const stats = pid ? snapshot?.stats[pid] : undefined;
 
@@ -71,13 +74,14 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
     const f = new FormData(e.currentTarget);
     const text = (k: string) => String(f.get(k) ?? "").trim();
     const errors: Record<string, string> = {};
-    if (text("name").length < 3) errors.name = "At least 3 characters";
-    if (text("client").length < 2) errors.client = "Required";
+    if (!validSurveyUrl(intakeUrl)) errors.surveyUrl = "Paste a valid http(s) survey link";
+    if (text("name").length < 3) errors.name = "Please enter a survey name";
+    if (text("client").length < 2) errors.client = "Please enter the company name";
     if (!(Math.floor(Number(f.get("target"))) >= 1)) errors.target = "At least 1";
     setErr(errors);
     if (Object.keys(errors).length) return;
     setBusy(true);
-    const r = await api("/api/surveys", "POST", { name: text("name"), client: text("client"), target: Number(f.get("target")), bidLoi: Number(f.get("bidLoi")) || 0, estIr: Number(f.get("estIr")) || 0 });
+    const r = await api("/api/surveys", "POST", { name: text("name"), client: text("client"), surveyUrl: intakeUrl, target: Number(f.get("target")), bidLoi: Number(f.get("bidLoi")) || 0, estIr: Number(f.get("estIr")) || 0 });
     setBusy(false);
     if (!r.ok) return setErr({ form: String(r.error ?? "Could not create the survey.") });
     setPid(String(r.id));
@@ -121,20 +125,30 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   // ── Create ──
   if (!pid) {
     return (
-      <Dialog open onClose={onClose} title="New survey">
+      <Dialog open onClose={onClose} title="Add a survey link">
         <form onSubmit={create} className="space-y-4" noValidate>
-          <p className="text-xs text-muted-foreground">Enter the basics. The redirect URLs for the company are built for you straight away; nothing needs to be set up.</p>
-          <Field label="Survey name" error={err.name}><Input name="name" placeholder="B2B cloud security" autoFocus /></Field>
-          <Field label="Company (client)" error={err.client}><Input name="client" placeholder="Gartner" /></Field>
+          <p className="text-xs text-muted-foreground">First share this reusable callback URL with each company and ask them to configure it for all end outcomes. Then paste their configured survey link here.</p>
+          <BaseUrlField state={b} label="Your public SurveyHub address" />
+          {b.base && <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3">
+            <p className="text-xs font-semibold">Same redirect URL for every company and survey</p>
+            <UrlRow label="End-of-survey callback" url={fixedOutcomeUrl(b.base)} />
+            <p className="text-[11px] text-muted-foreground">Their platform must replace <Code>[STATUS]</Code> with the outcome and <Code>{RESP_ID}</Code> with the respondent ID it receives from our main link. SurveyHub carries the project marker in that ID automatically.</p>
+          </div>}
+          <p className="text-xs text-muted-foreground">After they send their live survey link, paste it below. We’ll infer the name and company where the URL allows; the completes target and anything else unavailable will be requested.</p>
+          <Field label="Configured survey link" error={err.surveyUrl}><Input value={intakeUrl} onChange={(e) => { const value = e.target.value; setIntakeUrl(value); const hints = suggestSurveyDetails(value); setSuggestedName(hints.name); setSuggestedClient(hints.client); }} placeholder="https://survey.client.com/s/abc123" autoFocus inputMode="url" /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={suggestedName ? "Survey name · suggested" : "Survey name"} error={err.name}><Input name="name" value={suggestedName} onChange={(e) => setSuggestedName(e.target.value)} placeholder="B2B cloud security" /></Field>
+            <Field label={suggestedClient ? "Company · suggested from URL" : "Company name"} error={err.client}><Input name="client" value={suggestedClient} onChange={(e) => setSuggestedClient(e.target.value)} placeholder="Gartner" /></Field>
+          </div>
           <div className="grid grid-cols-3 gap-3">
-            <Field label="Completes needed" error={err.target}><Input name="target" type="number" min={1} defaultValue={300} /></Field>
-            <Field label="Length (min)"><Input name="bidLoi" type="number" step="0.1" min={0} defaultValue={10} /></Field>
+            <Field label="Completes needed" error={err.target}><Input name="target" type="number" min={1} placeholder="Required" /></Field>
+            <Field label="Length (min)"><Input name="bidLoi" type="number" step="0.1" min={0} placeholder="Optional" /></Field>
             <Field label="Est. incidence %"><Input name="estIr" type="number" step="0.1" min={0} max={100} placeholder="optional" /></Field>
           </div>
           {err.form && <p className="text-xs text-destructive">{err.form}</p>}
           <div className="flex justify-end gap-2 border-t pt-4">
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create and get redirect URLs"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Adding survey…" : "Add survey and start tracking"}</Button>
           </div>
         </form>
       </Dialog>
@@ -168,11 +182,11 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
         <Step n={1} done={true} active={!linkSaved} title="Give these redirect URLs to the company">
           {b.base ? (
             <>
-              <p className="text-xs text-muted-foreground">Built from the survey ID <Code>{project.id}</Code>. The company sets them as the end-of-survey redirects on its platform. <PlaceholderHelp /></p>
-              {DISPOSITIONS.map((d) => <UrlRow key={d.key} label={d.singular} url={outcomeUrl(b.base, project.id, d.param as OutcomeKey)} tone={d} />)}
+              <p className="text-xs text-muted-foreground">This callback URL is shared across all companies and surveys. SurveyHub adds a project marker to the respondent ID when it forwards the respondent, so the same callback routes to the right project. <PlaceholderHelp /></p>
+              <UrlRow label="Reusable end-of-survey callback" url={fixedOutcomeUrl(b.base)} />
               <div className="flex flex-wrap items-center gap-3">
                 <CopyAll icon="mail" label="Copy message for the company" text={companyMessage(b.base, project.id, project.name)} />
-                <span className="text-xs text-muted-foreground">All four URLs and instructions in one text, ready to paste into an email. Server postbacks go to <Code>{postbackUrl(b.base)}</Code>.</span>
+                <span className="text-xs text-muted-foreground">One URL and instructions, ready to paste into an email. Server postbacks go to <Code>{postbackUrl(b.base)}</Code>.</span>
               </div>
             </>
           ) : <p className="text-xs text-muted-foreground">Enter a valid public address above to see the redirect URLs.</p>}

@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CheckCircle2, X, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Notice } from "@/lib/types";
 
@@ -31,6 +31,55 @@ export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>
 };
 export const Select = ({ className, ...p }: SelectHTMLAttributes<HTMLSelectElement>) => <select className={cn(field, "h-8", className)} {...p} />;
 export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea className={cn(field, "min-h-[72px] py-2", className)} {...p} />;
+
+const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const dateLabel = (s: string) => s ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${s}T00:00:00`)) : "Choose date";
+
+function CalendarMonth({ month, from, to, min, max, onPick }: { month: Date; from: string; to: string; min?: string; max?: string; onPick: (date: string) => void }) {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const start = (first.getDay() + 6) % 7;
+  const days = Array.from({ length: 42 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), i - start + 1));
+  const today = dateKey(new Date());
+  const startDate = from ? new Date(`${from}T00:00:00`) : null;
+  const endDate = to ? new Date(`${to}T00:00:00`) : null;
+  return <div className="min-w-0">
+    <p className="mb-2 text-center text-xs font-semibold">{new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(month)}</p>
+    <div className="grid grid-cols-7 text-center text-[10px] font-medium text-muted-foreground">{"MTWTFSS".split("").map((d, i) => <span key={i} className="py-1">{d}</span>)}</div>
+    <div className="grid grid-cols-7 gap-y-1">
+      {days.map((d) => {
+        const key = dateKey(d); const selected = key === from || key === to;
+        const inRange = !!(startDate && endDate && d >= startDate && d <= endDate);
+        const disabled = (!!min && key < min) || (!!max && key > max);
+        return <button key={key} type="button" disabled={disabled} onClick={() => onPick(key)} aria-pressed={selected}
+          className={cn("mx-auto flex h-8 w-8 items-center justify-center rounded-full text-[11px] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-25", d.getMonth() !== month.getMonth() && "text-muted-foreground/40", inRange && !selected && "bg-primary/10", selected && "bg-primary font-semibold text-primary-foreground hover:bg-primary", key === today && !selected && "ring-1 ring-primary/50")}>
+          {d.getDate()}
+        </button>;
+      })}
+    </div>
+  </div>;
+}
+
+/** Compact custom date picker that closes as soon as its date is chosen. */
+export function DatePicker({ label, value, min, max, onChange }: { label: string; value: string; min?: string; max?: string; onChange: (date: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(() => { const d = value ? new Date(`${value}T00:00:00`) : new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const pick = (date: string) => { onChange(date); setOpen(false); };
+  return <div className="relative min-w-0">
+    <button type="button" aria-expanded={open} onClick={() => { if (!open && value) { const d = new Date(`${value}T00:00:00`); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); } setOpen((v) => !v); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg border bg-card px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <CalendarDays className="h-4 w-4 shrink-0 text-primary" />
+      <span className="min-w-0"><span className="block text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span><span className="text-xs font-medium">{dateLabel(value)}</span></span>
+    </button>
+    {open && <div className="absolute left-0 z-40 mt-2 w-[280px] max-w-[calc(100vw-3rem)] rounded-xl border bg-card p-3 shadow-2xl">
+      <div className="mb-2 flex items-center justify-between">
+        <button type="button" aria-label="Previous month" onClick={() => setMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronLeft className="h-4 w-4" /></button>
+        <span className="text-xs font-semibold">{new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(month)}</span>
+        <button type="button" aria-label="Next month" onClick={() => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronRight className="h-4 w-4" /></button>
+      </div>
+      <CalendarMonth month={month} from={value} to={value} min={min} max={max} onPick={pick} />
+      <div className="mt-2 border-t pt-2 text-right"><button type="button" onClick={() => setOpen(false)} className="text-xs font-medium text-muted-foreground hover:text-foreground">Close</button></div>
+    </div>}
+  </div>;
+}
 
 export function Label({ children, error }: { children: ReactNode; error?: string }) {
   return <span className="mb-1 flex items-center justify-between text-xs font-medium text-muted-foreground"><span>{children}</span>{error && <span className="font-normal text-destructive">{error}</span>}</span>;

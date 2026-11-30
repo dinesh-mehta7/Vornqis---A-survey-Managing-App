@@ -59,21 +59,19 @@ export function MobileMenuButton({ onClick }: { onClick: () => void }) {
 export function Sidebar({ open, onClose, folded, onToggleFold }: { open: boolean; onClose: () => void; folded: boolean; onToggleFold: () => void }) {
   const path = usePathname();
   const router = useRouter();
-  const [warmedRoutes, setWarmedRoutes] = useState<Set<string>>(() => new Set());
   const { connected } = useStore();
   const { user } = useAuth();
   // Folded rail (desktop only): icons alone. No labels, no tooltips, no status text, so it gives nothing away at a glance.
   const rail = folded;
   const warmRoute = (href: string) => {
-    setWarmedRoutes((current) => current.has(href) ? current : new Set(current).add(href));
     router.prefetch(href);
   };
   const item = (n: NavItem) => {
     const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
     const Icon = n.icon;
     return (
-      // Keep routes cold until the user shows intent, then prefetch the full route (including dynamic pages).
-      <Link key={n.href} href={n.href} prefetch={warmedRoutes.has(n.href)} onClick={onClose} aria-current={active ? "page" : undefined} aria-label={n.label}
+      // Prefetch sidebar routes automatically and warm them again on hover/focus for an immediate transition.
+      <Link key={n.href} href={n.href} prefetch={true} onClick={onClose} aria-current={active ? "page" : undefined} aria-label={n.label}
         onMouseEnter={() => warmRoute(n.href)} onFocus={() => warmRoute(n.href)} onTouchStart={() => warmRoute(n.href)}
         className={cn("relative flex items-center gap-2.5 rounded px-3 py-2 text-[12.5px] font-medium transition-colors", rail && "lg:justify-center lg:px-0",
           active ? "bg-chrome-foreground/10 text-chrome-foreground" : "text-chrome-muted hover:bg-chrome-foreground/5 hover:text-chrome-foreground")}>

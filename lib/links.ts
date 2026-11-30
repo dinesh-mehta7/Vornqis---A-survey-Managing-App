@@ -31,6 +31,26 @@ export function cleanBase(raw: string | null | undefined): string {
   } catch { return ""; }
 }
 
+/** Best-effort suggestions from a pasted provider link. Query values take priority; the host/path are only sensible fallbacks. */
+export function suggestSurveyDetails(raw: string): { name: string; client: string } {
+  const clean = (s: string) => s.replace(/[+_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/\b\w/g, (c) => c.toUpperCase());
+  try {
+    const u = new URL(raw);
+    const pick = (keys: string[]) => { for (const k of keys) { const v = u.searchParams.get(k); if (v?.trim()) return clean(v.trim()); } return ""; };
+    const labels = u.hostname.replace(/^www\./, "").split(".");
+    const providers = /^(qualtrics|surveymonkey|typeform|alchemer|surveygizmo|questionpro|forms|formstack)$/i;
+    const provider = labels.some((part) => providers.test(part));
+    const generic = /^(survey|surveys|forms|research|panel|app|portal)$/i;
+    const host = provider ? "" : (generic.test(labels[0]) ? labels[1] : labels[0]);
+    const path = decodeURIComponent(u.pathname.split("/").filter(Boolean).at(-1) ?? "").replace(/\.[a-z0-9]{2,5}$/i, "");
+    const pathName = /^[a-z0-9]{1,20}$/i.test(path) && !/[-_]/.test(path) ? "" : clean(path);
+    return {
+      name: pick(["survey", "survey_name", "title", "project", "campaign", "name"]) || pathName,
+      client: pick(["company", "client", "brand", "advertiser", "organization", "org"]) || (host ? clean(host) : ""),
+    };
+  } catch { return { name: "", client: "" }; }
+}
+
 // ── Our own links ──────────────────────────────────────────────────────────────
 
 /** Path of the tracked entry link. Without `rid` an ID is created automatically on open. */
@@ -58,6 +78,10 @@ export const OUTCOMES: { key: OutcomeKey; label: string; note: string }[] = [
 /** End-of-survey redirect for one outcome. Only "complete" carries the optional interview length. */
 export const outcomeUrl = (base: string, pid: string, status: OutcomeKey) =>
   `${cleanBase(base)}/r?pid=${enc(pid)}&status=${status}&rid=${RESP_ID}${status === "complete" ? `&loi=${LOI_MIN}` : ""}`;
+
+/** One reusable callback for every survey. A unique respondent ID resolves its project when the callback arrives. */
+export const fixedOutcomeUrl = (base: string) =>
+  `${cleanBase(base)}/r?status=[STATUS]&rid=${RESP_ID}&loi=${LOI_MIN}`;
 
 export const outcomeUrls = (base: string, pid: string) =>
   Object.fromEntries(OUTCOMES.map((o) => [o.key, outcomeUrl(base, pid, o.key)])) as Record<OutcomeKey, string>;
@@ -175,17 +199,17 @@ export function panelOutcomeRedirect(panel: PanelLike, outcome: OutcomeKey, rid:
 
 // ── The message to send the company ────────────────────────────────────────────
 
-/** Ready-to-send text for the company: the four redirect URLs (and the server postback address), filled in for this survey.
- *  The company replaces [RESP_ID] with its own respondent-ID variable. */
+/** Ready-to-send text for the company: one redirect URL (and the server postback address), filled in for this survey. */
 export function companyMessage(base: string, pid: string, surveyName: string): string {
-  const u = outcomeUrls(base, pid);
+  const url = fixedOutcomeUrl(base);
   return [
-    `Survey: ${surveyName} (${pid})`,
+    `Survey: ${surveyName}${pid ? ` (${pid})` : ""}`,
     ``,
-    `Please set these four end-of-survey redirect URLs on your survey platform.`,
-    `Replace ${RESP_ID} with your platform's own respondent-ID variable (the optional ${LOI_MIN} is the interview length in minutes).`,
+    `Please use this same end-of-survey redirect URL for every outcome.`,
+    `Replace [STATUS] with complete, terminate, overquota or security; replace ${RESP_ID} with the respondent ID received from our main link and ${LOI_MIN} with interview length in minutes (or remove loi if unavailable). Return the respondent ID unchanged.`,
     ``,
-    ...OUTCOMES.flatMap((o) => [`${o.label.replace(" URL", "")} (${o.note.toLowerCase()}):`, u[o.key], ``]),
+    url,
+    ``,
     `If your platform can call a URL instead of redirecting the respondent, use the same query on: ${postbackUrl(base)}`,
     ``,
     `Then send us your ACTIVE survey link. That is the only thing we still need.`,
