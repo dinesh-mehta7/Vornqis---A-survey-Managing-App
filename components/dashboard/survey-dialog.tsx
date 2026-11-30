@@ -9,7 +9,7 @@ import { AlertTriangle, Check, CheckCircle2, Circle, Copy, Mail, RefreshCw } fro
 import { Button, Dialog, Field, Input, Select } from "@/components/ui";
 import { BaseUrlField, Code, PlaceholderHelp, UrlRow, useBaseUrl } from "@/components/links";
 import { DISPOSITIONS } from "@/lib/metrics";
-import { companyMessage, entryTemplate, fixedOutcomeUrl, mainLink, PANEL_OUTCOMES, panelHasUrl, panelOutcomeRedirect, postbackUrl, RESP_ID, suggestSurveyDetails, validSurveyUrl } from "@/lib/links";
+import { companyMessage, entryTemplate, fixedOutcomeUrl, mainLink, PANEL_OUTCOMES, panelHasUrl, panelOutcomeRedirect, postbackUrl, RESP_ID, suggestSurveyDetails, validSurveyUrl, type OutcomeKey } from "@/lib/links";
 import { api, testRedirect, usePanels, useStore } from "@/lib/store";
 import { useNow } from "@/lib/hooks";
 import type { RedirectResult } from "@/lib/types";

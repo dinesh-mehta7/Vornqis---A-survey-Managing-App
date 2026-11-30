@@ -44,7 +44,7 @@ export function MoneyTrackConsole() {
     if (!Number.isFinite(amount) || amount < 0) return false;
     const r = await saveProject({ ...p, paymentAmount: amount, paymentStatus, expectedPaymentDate });
     setNotice(r.ok ? { tone: "success", title: "Survey payment saved", body: `${p.id} · ${money(amount)} · ${paymentStatus}` } : { tone: "danger", title: "Could not save", body: r.error ?? "Check the amount and try again." });
-    return r.ok;
+    return r.ok === true;
   }
   async function addExpense(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true);
