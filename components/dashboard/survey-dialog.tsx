@@ -1,15 +1,14 @@
 "use client";
 // One dialog for the whole setup flow, top to bottom:
-//   (new)  name, company, completes needed  ->  Create
-//   1  Redirect URLs for the company   built automatically from the survey ID, nothing to configure
-//   2  The company's active link      save it: the project becomes Awarded without accepting traffic
-//   3  Start survey                   explicitly switch the project to Live, then share its main link
+//   (new)  Copy the four fixed redirects, then enter the company's survey link
+//   1  The company's active link      save it: the project becomes Awarded without accepting traffic
+//   2  Start survey                   explicitly switch the project to Live, then share its main link
 import { useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Circle, Copy, Mail, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Circle, RefreshCw } from "lucide-react";
 import { Button, Dialog, Field, Input, Select } from "@/components/ui";
-import { BaseUrlField, Code, PlaceholderHelp, UrlRow, useBaseUrl } from "@/components/links";
+import { BaseUrlField, Code, CopyRedirectsButton, UrlRow, useBaseUrl } from "@/components/links";
 import { DISPOSITIONS } from "@/lib/metrics";
-import { companyMessage, entryTemplate, fixedOutcomeUrl, mainLink, PANEL_OUTCOMES, panelHasUrl, panelOutcomeRedirect, postbackUrl, RESP_ID, suggestSurveyDetails, validSurveyUrl, type OutcomeKey } from "@/lib/links";
+import { entryTemplate, mainLink, PANEL_OUTCOMES, panelHasUrl, panelOutcomeRedirect, RESP_ID, suggestSurveyDetails, validSurveyUrl, type OutcomeKey } from "@/lib/links";
 import { api, testRedirect, usePanels, useStore } from "@/lib/store";
 import { useNow } from "@/lib/hooks";
 import type { RedirectResult } from "@/lib/types";
@@ -31,19 +30,13 @@ function Step({ n, done, active, title, children }: { n: number; done: boolean; 
   );
 }
 
-function CopyAll({ text, label, icon }: { text: string; label: string; icon?: "mail" }) {
-  const [done, setDone] = useState(false);
-  async function copy() { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1800); } catch { /* clipboard blocked */ } }
-  const Icon = done ? Check : icon === "mail" ? Mail : Copy;
-  return <Button onClick={copy}><Icon className="h-4 w-4" />{done ? "Copied" : label}</Button>;
-}
-
 export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; onClose: () => void; onResult: (r: RedirectResult) => void }) {
   const { projects, snapshot } = useStore();
   const panels = usePanels();
   const b = useBaseUrl();
   const now = useNow(5000);
   const [pid, setPid] = useState<string | undefined>(start);
+  const [createStage, setCreateStage] = useState<"link" | "details">("link");
   const [intakeUrl, setIntakeUrl] = useState("");
   const [suggestedName, setSuggestedName] = useState("");
   const [suggestedClient, setSuggestedClient] = useState("");
@@ -69,12 +62,21 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   const running = linkSaved && project?.status === "Live";
   const editingLink = !!project && (!linkSaved || changing);
 
+  function continueCreate(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!validSurveyUrl(intakeUrl)) return setErr({ surveyUrl: "Paste a valid http(s) survey link" });
+    const hints = suggestSurveyDetails(intakeUrl);
+    setSuggestedName(hints.name);
+    setSuggestedClient(hints.client);
+    setErr({});
+    setCreateStage("details");
+  }
+
   async function create(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const text = (k: string) => String(f.get(k) ?? "").trim();
     const errors: Record<string, string> = {};
-    if (!validSurveyUrl(intakeUrl)) errors.surveyUrl = "Paste a valid http(s) survey link";
     if (text("name").length < 3) errors.name = "Please enter a survey name";
     if (text("client").length < 2) errors.client = "Please enter the company name";
     if (!(Math.floor(Number(f.get("target"))) >= 1)) errors.target = "At least 1";
@@ -126,31 +128,34 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   if (!pid) {
     return (
       <Dialog open onClose={onClose} title="Add a survey link">
-        <form onSubmit={create} className="space-y-4" noValidate>
-          <p className="text-xs text-muted-foreground">First share this reusable callback URL with each company and ask them to configure it for all end outcomes. Then paste their configured survey link here.</p>
-          <BaseUrlField state={b} label="Your public SurveyHub address" />
-          {b.base && <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3">
-            <p className="text-xs font-semibold">Same redirect URL for every company and survey</p>
-            <UrlRow label="End-of-survey callback" url={fixedOutcomeUrl(b.base)} />
-            <p className="text-[11px] text-muted-foreground">Their platform must replace <Code>[STATUS]</Code> with the outcome and <Code>{RESP_ID}</Code> with the respondent ID it receives from our main link. SurveyHub carries the project marker in that ID automatically.</p>
-          </div>}
-          <p className="text-xs text-muted-foreground">After they send their live survey link, paste it below. We’ll infer the name and company where the URL allows; the completes target and anything else unavailable will be requested.</p>
-          <Field label="Configured survey link" error={err.surveyUrl}><Input value={intakeUrl} onChange={(e) => { const value = e.target.value; setIntakeUrl(value); const hints = suggestSurveyDetails(value); setSuggestedName(hints.name); setSuggestedClient(hints.client); }} placeholder="https://survey.client.com/s/abc123" autoFocus inputMode="url" /></Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={suggestedName ? "Survey name · suggested" : "Survey name"} error={err.name}><Input name="name" value={suggestedName} onChange={(e) => setSuggestedName(e.target.value)} placeholder="B2B cloud security" /></Field>
-            <Field label={suggestedClient ? "Company · suggested from URL" : "Company name"} error={err.client}><Input name="client" value={suggestedClient} onChange={(e) => setSuggestedClient(e.target.value)} placeholder="Gartner" /></Field>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
+        {createStage === "link" ? (
+          <form onSubmit={continueCreate} className="space-y-4" noValidate>
+            <div className="flex items-center justify-between gap-3">
+              <p className="min-w-0 text-xs text-muted-foreground">Paste the company’s survey link to look up the available survey details.</p>
+              <CopyRedirectsButton base={b.base} />
+            </div>
+            <Field label="Company survey link" error={err.surveyUrl}><Input value={intakeUrl} onChange={(e) => { setIntakeUrl(e.target.value); setErr({}); }} placeholder="https://survey.client.com/s/abc123" autoFocus inputMode="url" /></Field>
+            <div className="flex justify-end gap-2 border-t pt-4">
+              <Button variant="outline" onClick={onClose}>Cancel</Button>
+              <Button type="submit">Continue</Button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={create} className="space-y-4" noValidate>
+            <p className="text-xs text-muted-foreground">Check and edit the details found from the link, then save the survey.</p>
+            <Field label="Company survey link"><Input value={intakeUrl} onChange={(e) => setIntakeUrl(e.target.value)} inputMode="url" /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={suggestedName ? "Survey name · found from link" : "Survey name"} error={err.name}><Input name="name" value={suggestedName} onChange={(e) => setSuggestedName(e.target.value)} placeholder="Survey name" autoFocus /></Field>
+              <Field label={suggestedClient ? "Company · found from link" : "Company name"} error={err.client}><Input name="client" value={suggestedClient} onChange={(e) => setSuggestedClient(e.target.value)} placeholder="Company name" /></Field>
+            </div>
             <Field label="Completes needed" error={err.target}><Input name="target" type="number" min={1} placeholder="Required" /></Field>
-            <Field label="Length (min)"><Input name="bidLoi" type="number" step="0.1" min={0} placeholder="Optional" /></Field>
-            <Field label="Est. incidence %"><Input name="estIr" type="number" step="0.1" min={0} max={100} placeholder="optional" /></Field>
-          </div>
-          {err.form && <p className="text-xs text-destructive">{err.form}</p>}
-          <div className="flex justify-end gap-2 border-t pt-4">
-            <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy}>{busy ? "Adding survey…" : "Add survey and start tracking"}</Button>
-          </div>
-        </form>
+            {err.form && <p className="text-xs text-destructive">{err.form}</p>}
+            <div className="flex justify-end gap-2 border-t pt-4">
+              <Button variant="outline" onClick={onClose}>Cancel</Button>
+              <Button type="submit" disabled={busy}>{busy ? "Saving survey…" : "Save survey"}</Button>
+            </div>
+          </form>
+        )}
       </Dialog>
     );
   }
@@ -178,22 +183,8 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
           </p>
         )}
 
-        {/* 1 ── redirect URLs */}
-        <Step n={1} done={true} active={!linkSaved} title="Give these redirect URLs to the company">
-          {b.base ? (
-            <>
-              <p className="text-xs text-muted-foreground">This callback URL is shared across all companies and surveys. SurveyHub adds a project marker to the respondent ID when it forwards the respondent, so the same callback routes to the right project. <PlaceholderHelp /></p>
-              <UrlRow label="Reusable end-of-survey callback" url={fixedOutcomeUrl(b.base)} />
-              <div className="flex flex-wrap items-center gap-3">
-                <CopyAll icon="mail" label="Copy message for the company" text={companyMessage(b.base, project.id, project.name)} />
-                <span className="text-xs text-muted-foreground">One URL and instructions, ready to paste into an email. Server postbacks go to <Code>{postbackUrl(b.base)}</Code>.</span>
-              </div>
-            </>
-          ) : <p className="text-xs text-muted-foreground">Enter a valid public address above to see the redirect URLs.</p>}
-        </Step>
-
-        {/* 2 ── company's active link */}
-        <Step n={2} done={linkSaved} active={!linkSaved} title="The company's active link">
+        {/* 1 ── company's active link */}
+        <Step n={1} done={linkSaved} active={!linkSaved} title="The company's active link">
           {editingLink ? (
             <>
               <Field label={linkSaved ? "New active link from the company" : "Active survey link the company sent"} error={err.link}>
@@ -225,8 +216,8 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
           )}
         </Step>
 
-        {/* 3 ── main link + automatic updates */}
-        <Step n={3} done={running && total > 0} active={!!linkSaved} title="Start survey and share the main link">
+        {/* 2 ── main link + automatic updates */}
+        <Step n={2} done={running && total > 0} active={!!linkSaved} title="Start survey and share the main link">
           {!linkSaved ? <p className="text-xs text-muted-foreground">The respondent link becomes available after the company&apos;s link is saved.</p> : !running ? (
             <div className="space-y-3 rounded-lg border border-warning/30 bg-warning/5 p-4">
               <p className="text-sm font-medium">This project is Awarded. Its link is saved, but respondents cannot enter until you start fieldwork.</p>

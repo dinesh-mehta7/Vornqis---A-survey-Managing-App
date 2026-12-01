@@ -1,10 +1,7 @@
-// The survey setup flow (one operator, three steps, nothing to approve):
-//   1. createSurvey   name + company + completes needed  ->  the survey exists as DRAFT and the app already knows its four
-//                     outcome redirect URLs (lib/links.ts builds them from the survey ID). They are given to the company.
-//   2. attachLink     the company sends its ACTIVE survey link; it is saved, the respondent-ID parameter is detected,
-//                     the link is checked, and the project becomes Awarded. An operator starts fieldwork explicitly.
-//   3. startSurvey    the awarded project becomes Live and accepts respondents through {base}/s/{pid}.
-//   4. automatic      the survey platform redirects to /r (or posts to /api/hit) -> recordEnd() updates the status live.
+// The quick-add flow saves its link as Awarded and generates all four outcome links without an online check.
+// startAwardedProject moves it to Live only after the operator explicitly starts fieldwork.
+// Projects edited through the separate setup flow can also use attachLink and runLinkCheck.
+// Survey platforms redirect to /r (or post to /api/hit); recordEnd() updates respondent status live.
 // Reads that feed the live stream are in db.ts; everything that changes setup state is here.
 import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -42,23 +39,25 @@ async function nextProjectId(): Promise<string> {
 }
 
 // ── Step 1 ──────────────────────────────────────────────────────────────────────
-/** Creates a survey from the company's configured link, assigns an internal ID, and starts tracking automatically. */
+/** Creates a survey from the company's configured link as Awarded, without waiting for a reachability check. */
 export async function createSurvey(u: Pick<User, "email">, input: SurveyInput): Promise<Ok<{ id: string }>> {
   const p = parseBasics(input); if (!p.ok) return p;
   const surveyUrl = String(input.surveyUrl ?? "").trim();
   if (!surveyUrl) return fail("Paste the company's survey link.");
   if (!validSurveyUrl(surveyUrl)) return fail("The survey link must be a full http(s) address without a username or password.");
+  const givenRidParam = String(input.ridParam ?? "").trim();
+  if (givenRidParam && !/^[A-Za-z_][\w-]{0,31}$/.test(givenRidParam)) return fail("The respondent ID parameter may use letters, numbers, dash and underscore only.");
+  const ridParam = givenRidParam || detectRidParam(surveyUrl);
   for (let attempt = 0; attempt < 5; attempt++) {
     const id = await nextProjectId();
     try {
-      await prisma.project.create({ data: { id, ...p.data, status: "Live", approval: "DRAFT", surveyUrl: "" } });
+      await prisma.project.create({ data: {
+        id, ...p.data, status: "Awarded", approval: "APPROVED", surveyUrl,
+        ridParam,
+      } });
       await audit(u.email, "survey.create", `${id} · ${p.data.name} · ${p.data.client}`);
       forgetProjects();
       notify();
-      const linked = await attachLink(u, id, { surveyUrl, ridParam: input.ridParam });
-      if (!linked.ok) return linked;
-      const started = await startAwardedProject(u, id);
-      if (!started.ok) return started;
       return { ok: true, id };
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") continue; // two requests raced for the same ID

@@ -8,14 +8,16 @@ import type { Notice, PaymentStatus, Project } from "@/lib/types";
 interface Employee { id: string; name: string; email: string; active: boolean; salary: number; frequency: string }
 interface Expense { id: string; title: string; category: string; amount: number; recurrence: string; dueDate: string; paymentStatus: PaymentStatus }
 interface FinanceData { employees: Employee[]; expenses: Expense[] }
+type FinanceSection = "surveys" | "salaries" | "expenses";
 const money = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n || 0);
 const freqMonths: Record<string, number> = { Weekly: 52 / 12, Monthly: 1, Quarterly: 1 / 3, Yearly: 1 / 12 };
 
 export function MoneyTrackConsole() {
-  const { projects, snapshot } = useStore();
+  const { projects } = useStore();
   const [data, setData] = useState<FinanceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [section, setSection] = useState<FinanceSection>("surveys");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [form, setForm] = useState({ title: "", category: "Operations", amount: "", recurrence: "One-time", dueDate: "" });
   const closeToast = useCallback(() => setNotice(null), []);
@@ -69,34 +71,45 @@ export function MoneyTrackConsole() {
   const monthlyPayroll = useMemo(() => (data?.employees ?? []).reduce((sum, e) => sum + e.salary * (freqMonths[e.frequency] ?? 1), 0), [data]);
   const pendingRevenue = useMemo(() => projects.filter((p) => p.paymentStatus !== "Done").reduce((sum, p) => sum + (p.paymentAmount ?? 0), 0), [projects]);
   const pendingExpenses = useMemo(() => (data?.expenses ?? []).filter((e) => e.paymentStatus !== "Done").reduce((sum, e) => sum + e.amount, 0), [data]);
+  const receivedRevenue = useMemo(() => projects.filter((p) => p.paymentStatus === "Done").reduce((sum, p) => sum + (p.paymentAmount ?? 0), 0), [projects]);
+  const allExpenses = useMemo(() => (data?.expenses ?? []).reduce((sum, e) => sum + e.amount, 0), [data]);
+  const totalOutflow = monthlyPayroll + allExpenses;
 
   return <div className="space-y-4">
-    <PageHeader title="Money Track" subtitle="Survey revenue, employee payroll and recurring business expenses in one place." />
+    <PageHeader title="Money Track" subtitle="Survey revenue, employee payroll and recurring business expenses in one place."
+      actions={<div className="flex items-center gap-3">
+        <label htmlFor="money-track-section" className="shrink-0 text-xs font-medium text-muted-foreground">Money Track section</label>
+        <Select id="money-track-section" className="w-56" value={section} onChange={(e) => setSection(e.target.value as FinanceSection)}>
+          <option value="surveys">Survey payments</option>
+          <option value="salaries">Employee salaries</option>
+          <option value="expenses">Expenses</option>
+        </Select>
+      </div>} />
 
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Financial summary">
-      {[["Survey revenue", money(projects.reduce((s, p) => s + (p.paymentAmount ?? 0), 0)), "Across all projects"], ["Pending payments", money(pendingRevenue), "Expected from survey clients"], ["Monthly payroll", money(monthlyPayroll), "Monthly equivalent"], ["Unpaid expenses", money(pendingExpenses), "One-time and recurring"]].map(([label, value, hint]) =>
-        <Card key={label} className="p-4"><p className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-semibold tabular">{loading ? "–" : value}</p><p className="mt-1 text-xs text-muted-foreground">{hint}</p></Card>)}
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6" aria-label="Financial summary">
+      {[["Survey revenue", money(projects.reduce((s, p) => s + (p.paymentAmount ?? 0), 0)), "Across all projects"], ["Received from surveys", money(receivedRevenue), "Payments marked done"], ["Pending payments", money(pendingRevenue), "Expected from survey clients"], ["Monthly payroll", money(monthlyPayroll), "Monthly equivalent"], ["Unpaid expenses", money(pendingExpenses), "One-time and recurring"], ["Total expenses", money(totalOutflow), "Payroll + all expenses"]].map(([label, value, hint]) =>
+        <Card key={label} className="min-w-0 p-4"><p className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p><p className="mt-2 truncate text-xl font-semibold tabular sm:text-2xl">{loading ? "–" : value}</p><p className="mt-1 text-xs text-muted-foreground">{hint}</p></Card>)}
     </section>
 
-    <Card className="overflow-hidden">
+    {section === "surveys" && <Card className="overflow-hidden">
       <CardHeader title="Survey payments" hint="Set the amount due for each project. Payment status and expected date are shared with the dashboard and Excel export." />
       {loading ? <div className="space-y-3 p-4"><Skeleton className="h-8" /><Skeleton className="h-8" /></div> : projects.length ? <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs">
         <thead className="border-b bg-muted text-muted-foreground"><tr>{["Project", "Client", "Survey amount (INR)", "Payment", "Expected date", ""].map((h, i) => <th key={`${h}-${i}`} className="px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">{h}</th>)}</tr></thead>
         <tbody className="divide-y">{projects.map((p) => <SurveyMoneyRow key={p.id} project={p} onSave={saveRevenue} />)}</tbody>
       </table></div> : <p className="p-8 text-center text-sm text-muted-foreground">No surveys to track yet.</p>}
-    </Card>
+    </Card>}
 
-    <Card className="overflow-hidden">
+    {section === "salaries" && <Card className="overflow-hidden">
       <CardHeader title="Employee salaries" hint="Set each employee’s pay and pay frequency. Amounts are shown in INR." />
       {loading ? <div className="p-4"><Skeleton className="h-24" /></div> : data?.employees.length ? <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs">
         <thead className="border-b bg-muted text-muted-foreground"><tr>{["Employee", "Account", "Salary (INR)", "Frequency", ""].map((h) => <th key={h} className="px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">{h}</th>)}</tr></thead>
         <tbody className="divide-y">{data.employees.map((e) => <SalaryRow key={e.id} employee={e} onSave={saveSalary} />)}</tbody>
       </table></div> : <p className="p-8 text-center text-sm text-muted-foreground">No employee accounts yet. Add them from Administrator → Users.</p>}
-    </Card>
+    </Card>}
 
-    <Card className="overflow-hidden">
+    {section === "expenses" && <Card className="overflow-hidden">
       <CardHeader title="Expenses" hint="Add one-time costs or recurring expenses such as software, office rent or utilities." />
-      <form onSubmit={addExpense} className="grid gap-3 border-b p-4 sm:grid-cols-2 xl:grid-cols-6">
+      <form onSubmit={addExpense} className="grid gap-3 border-b p-4 sm:grid-cols-2">
         <Field label="Expense name"><Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Office rent" required maxLength={120} /></Field>
         <Field label="Category"><Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}><option>Operations</option><option>Software</option><option>Travel</option><option>Office</option><option>Fieldwork</option><option>Other</option></Select></Field>
         <Field label="Amount (INR)"><Input type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} step="0.01" min="0.01" placeholder="0.00" required /></Field>
@@ -112,7 +125,7 @@ export function MoneyTrackConsole() {
           <td className="px-3 py-3 text-right"><Button variant="ghost" size="sm" className="text-destructive" onClick={() => void deleteExpense(e.id)}>Delete</Button></td>
         </tr>)}</tbody>
       </table></div> : <p className="p-8 text-center text-sm text-muted-foreground">No expenses yet. Add your first expense above.</p>}
-    </Card>
+    </Card>}
     <Toast notice={notice} onClose={closeToast} />
   </div>;
 }

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Input, Select, StatusBadge } from "@/components/ui";
 import { DISPOSITIONS, clicks, irOf, type IrFormula } from "@/lib/metrics";
 import type { PaymentStatus, Project, ProjectStats } from "@/lib/types";
@@ -16,6 +16,8 @@ interface Props {
   canLinks: boolean; canEdit: boolean; canDelete: boolean;
   warmLinks?: () => void; warmEdit?: () => void; // start loading the dialog on hover
   onPayment?: (id: string, paymentStatus: PaymentStatus, expectedPaymentDate: string) => void;
+  onToggleStatus?: (project: Project) => void;
+  statusBusyId?: string | null;
 }
 
 function PaymentDateField({ project, editable, onSave }: { project: Project; editable: boolean; onSave: (date: string) => void }) {
@@ -26,7 +28,7 @@ function PaymentDateField({ project, editable, onSave }: { project: Project; edi
   return <Input aria-label={`${project.id} expected payment date`} className="h-7 w-[145px] px-2 text-[11px]" type="date" value={date} onChange={(e) => setDate(e.target.value)} onBlur={() => { if (date !== paymentDate) onSave(date); }} />;
 }
 
-export function ProjectTable({ list, total, formula, sort, stats, onSort, onLinks, onEdit, onDelete, onPayment, canLinks, canEdit, canDelete, warmLinks, warmEdit }: Props) {
+export function ProjectTable({ list, total, formula, sort, stats, onSort, onLinks, onEdit, onDelete, onPayment, onToggleStatus, statusBusyId, canLinks, canEdit, canDelete, warmLinks, warmEdit }: Props) {
   const Th = ({ k, right, children }: { k: SortKey; right?: boolean; children: ReactNode }) => (
     <th scope="col" aria-sort={sort.key === k ? (sort.asc ? "ascending" : "descending") : undefined} className={cn("px-3 py-2.5 text-[10.5px] font-medium uppercase tracking-wider", right && "text-right")}>
       <button onClick={() => onSort(k)} className="inline-flex items-center gap-1 hover:text-foreground">
@@ -110,7 +112,10 @@ export function ProjectTable({ list, total, formula, sort, stats, onSort, onLink
                   <td className="px-3 py-3.5"><PaymentDateField project={p} editable={canEdit} onSave={(date) => onPayment?.(p.id, p.paymentStatus, date)} /></td></>}
                   <td className="whitespace-nowrap px-3 py-3.5 text-right">
                     <div className="inline-flex items-center gap-0.5">
-                    {canLinks && <Button size="sm" warm={warmLinks} variant={p.approval === "DRAFT" && !p.surveyUrl ? "primary" : "outline"} onClick={() => onLinks(p.id)}>{p.approval === "DRAFT" && !p.surveyUrl ? "Set up" : p.status === "Awarded" ? "Start" : "Links"}</Button>}
+                    {canLinks && p.approval === "DRAFT" && !p.surveyUrl && <Button size="sm" warm={warmLinks} variant="outline" onClick={() => onLinks(p.id)}>Set up</Button>}
+                    {canLinks && p.surveyUrl && p.status !== "Closed" && <Button size="sm" variant={p.status === "Live" ? "outline" : "primary"} disabled={statusBusyId === p.id} onClick={() => onToggleStatus?.(p)}>
+                      {statusBusyId === p.id ? "Saving…" : p.status === "Live" ? <><Pause className="h-3.5 w-3.5" />Pause</> : <><Play className="h-3.5 w-3.5" />{p.status === "Paused" ? "Resume" : "Start"}</>}
+                    </Button>}
                     {canEdit && <Button size="icon" variant="ghost" warm={warmEdit} className="h-8 w-8" onClick={() => onEdit(p.id)} aria-label={`Edit ${p.id}`}><Pencil className="h-3.5 w-3.5" /></Button>}
                     {canDelete && <Button size="icon" variant="ghost" className="h-8 w-8 hover:text-destructive" onClick={() => onDelete(p.id)} aria-label={`Delete ${p.id}`}><Trash2 className="h-3.5 w-3.5" /></Button>}
                     </div>

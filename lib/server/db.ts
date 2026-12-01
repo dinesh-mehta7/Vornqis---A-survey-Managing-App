@@ -276,6 +276,8 @@ export const cleanRid = (v: string | null | undefined) => (v ?? "").trim().slice
 const callbackRidPrefix = (pid: string) => `P${pid}.`;
 const ridForProject = (pid: string, ridIn: string | null) => {
   const rid = cleanRid(ridIn);
+  const sharedPrefix = `SHARED.${pid}.`;
+  if (rid.startsWith(sharedPrefix)) return rid.slice(sharedPrefix.length);
   const prefix = callbackRidPrefix(pid);
   return rid.startsWith(prefix) ? rid.slice(prefix.length) : rid;
 };
@@ -334,6 +336,8 @@ export async function projectIdForRid(ridIn: string | null): Promise<string | nu
   if (!rid) return null;
   const encoded = /^P([\w.-]{1,40})\./.exec(rid);
   if (encoded) return encoded[1];
+  const shared = /^SHARED\.([\w.-]{1,40})\.(.+)$/.exec(rid);
+  if (shared) return shared[1];
   const rows = await prisma.respondent.findMany({ where: { rid }, select: { pid: true }, take: 2 });
   return rows.length === 1 ? rows[0].pid : null;
 }

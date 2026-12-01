@@ -43,7 +43,6 @@ function CalendarMonth({ month, from, to, min, max, onPick }: { month: Date; fro
   const startDate = from ? new Date(`${from}T00:00:00`) : null;
   const endDate = to ? new Date(`${to}T00:00:00`) : null;
   return <div className="min-w-0">
-    <p className="mb-2 text-center text-xs font-semibold">{new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(month)}</p>
     <div className="grid grid-cols-7 text-center text-[10px] font-medium text-muted-foreground">{"MTWTFSS".split("").map((d, i) => <span key={i} className="py-1">{d}</span>)}</div>
     <div className="grid grid-cols-7 gap-y-1">
       {days.map((d) => {
@@ -63,13 +62,48 @@ function CalendarMonth({ month, from, to, min, max, onPick }: { month: Date; fro
 export function DatePicker({ label, value, min, max, onChange }: { label: string; value: string; min?: string; max?: string; onChange: (date: string) => void }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => { const d = value ? new Date(`${value}T00:00:00`) : new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const pick = (date: string) => { onChange(date); setOpen(false); };
+  function placePopup() {
+    const rect = anchorRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.min(280, window.innerWidth - 32);
+    const left = Math.max(16, Math.min(rect.left, window.innerWidth - width - 16));
+    const above = rect.top - 12;
+    const below = window.innerHeight - rect.bottom - 12;
+    const preferAbove = above >= Math.min(360, below);
+    setPosition(preferAbove
+      ? { left, bottom: window.innerHeight - rect.top + 8, maxHeight: above }
+      : { left, top: rect.bottom + 8, maxHeight: below });
+  }
+  useEffect(() => {
+    if (!open) return;
+    placePopup();
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!anchorRef.current?.contains(target) && !popupRef.current?.contains(target)) setOpen(false);
+    };
+    const keydown = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    const reposition = () => placePopup();
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", keydown);
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", keydown);
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+    };
+  }, [open]);
   return <div className="relative min-w-0">
-    <button type="button" aria-expanded={open} onClick={() => { if (!open && value) { const d = new Date(`${value}T00:00:00`); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); } setOpen((v) => !v); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg border bg-card px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <button ref={anchorRef} type="button" aria-expanded={open} onClick={() => { if (!open && value) { const d = new Date(`${value}T00:00:00`); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); } setOpen((v) => !v); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg border bg-card px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <CalendarDays className="h-4 w-4 shrink-0 text-primary" />
       <span className="min-w-0"><span className="block text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span><span className="text-xs font-medium">{dateLabel(value)}</span></span>
     </button>
-    {open && <div className="absolute left-0 z-40 mt-2 w-[280px] max-w-[calc(100vw-3rem)] rounded-xl border bg-card p-3 shadow-2xl">
+    {open && position && createPortal(<div ref={popupRef} style={{ position: "fixed", left: position.left, top: position.top, bottom: position.bottom, width: "min(280px, calc(100vw - 32px))", maxHeight: position.maxHeight }} className="z-[100] overflow-y-auto rounded-xl border bg-card p-3 shadow-2xl">
       <div className="mb-2 flex items-center justify-between">
         <button type="button" aria-label="Previous month" onClick={() => setMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronLeft className="h-4 w-4" /></button>
         <span className="text-xs font-semibold">{new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(month)}</span>
@@ -77,7 +111,7 @@ export function DatePicker({ label, value, min, max, onChange }: { label: string
       </div>
       <CalendarMonth month={month} from={value} to={value} min={min} max={max} onPick={pick} />
       <div className="mt-2 border-t pt-2 text-right"><button type="button" onClick={() => setOpen(false)} className="text-xs font-medium text-muted-foreground hover:text-foreground">Close</button></div>
-    </div>}
+    </div>, document.body)}
   </div>;
 }
 

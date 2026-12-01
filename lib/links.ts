@@ -1,7 +1,7 @@
 // The ONE place that builds or checks a URL. Pure helpers, used by the server and the browser.
 //
 // The link flow:
-//   1. Us      → company        the four outcome redirect URLs, built automatically from the survey ID   (outcomeUrls)
+//   1. Us      → company        the four fixed status redirects, reusable across surveys                 (fixedOutcomeUrls)
 //   2. Company → us             its ACTIVE survey link                                                   (saved on the project)
 //   3. Us      → respondents    the main link   {base}/s/{pid}   opens are logged, respondent is forwarded (mainLink)
 //   4. Survey  → outcome link   {base}/r?pid={pid}&status=...&rid=[RESP_ID]  (or a postback to {base}/api/hit) → status updates by itself
@@ -82,6 +82,10 @@ export const outcomeUrl = (base: string, pid: string, status: OutcomeKey) =>
 /** One reusable callback for every survey. A unique respondent ID resolves its project when the callback arrives. */
 export const fixedOutcomeUrl = (base: string) =>
   `${cleanBase(base)}/r?status=[STATUS]&rid=${RESP_ID}&loi=${LOI_MIN}`;
+
+/** Four fixed, reusable redirects. The respondent ID marker routes each result to its survey automatically. */
+export const fixedOutcomeUrls = (base: string) =>
+  Object.fromEntries(OUTCOMES.map((o) => [o.key, `${cleanBase(base)}/r?status=${o.key}&rid=${RESP_ID}${o.key === "complete" ? `&loi=${LOI_MIN}` : ""}`])) as Record<OutcomeKey, string>;
 
 export const outcomeUrls = (base: string, pid: string) =>
   Object.fromEntries(OUTCOMES.map((o) => [o.key, outcomeUrl(base, pid, o.key)])) as Record<OutcomeKey, string>;
@@ -199,16 +203,17 @@ export function panelOutcomeRedirect(panel: PanelLike, outcome: OutcomeKey, rid:
 
 // ── The message to send the company ────────────────────────────────────────────
 
-/** Ready-to-send text for the company: one redirect URL (and the server postback address), filled in for this survey. */
+/** Ready-to-send text for the company: four status-specific redirect URLs and the server postback address. */
 export function companyMessage(base: string, pid: string, surveyName: string): string {
-  const url = fixedOutcomeUrl(base);
+  const urls = fixedOutcomeUrls(base);
   return [
     `Survey: ${surveyName}${pid ? ` (${pid})` : ""}`,
     ``,
-    `Please use this same end-of-survey redirect URL for every outcome.`,
-    `Replace [STATUS] with complete, terminate, overquota or security; replace ${RESP_ID} with the respondent ID received from our main link and ${LOI_MIN} with interview length in minutes (or remove loi if unavailable). Return the respondent ID unchanged.`,
+    `Please set the matching fixed redirect URL for each survey outcome. Each URL already includes its status.`,
     ``,
-    url,
+    ...OUTCOMES.map((o) => `${o.label}: ${urls[o.key]}`),
+    ``,
+    `Replace ${RESP_ID} with the respondent ID received from our main link. On the Complete link, replace ${LOI_MIN} with interview length in minutes (or remove loi if unavailable). Return the respondent ID unchanged.`,
     ``,
     `If your platform can call a URL instead of redirecting the respondent, use the same query on: ${postbackUrl(base)}`,
     ``,

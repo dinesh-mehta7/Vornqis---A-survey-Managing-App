@@ -28,10 +28,10 @@ async function handle(req: Request, ctx: { params: Promise<{ pid: string }> }) {
   if (project.status !== "Live" && !prefetch) return html("Survey not available", "This survey is not accepting responses right now.", false, 410);
 
   const q = new URL(req.url).searchParams;
-  const prefix = `P${project.id}.`;
+  const prefix = `SHARED.${project.id}.`;
   const rid = (cleanRid(q.get("rid")) || newRid()).slice(0, Math.max(1, 64 - prefix.length));
-  // Carry a compact project marker in the respondent ID so the shared /r callback can route without a pid parameter.
-  const callbackRid = `${prefix}${rid}`;
+  // Carry the project marker in the respondent ID so shared fixed /r callbacks can route without a pid parameter.
+  const callbackRid = `SHARED.${project.id}.${rid}`;
   const target = surveyTarget(project, callbackRid);
   if (!target) return html("Survey not ready", "This survey has no destination link yet. Please try again later.", false, 503);
 

@@ -13,7 +13,7 @@ const loadProjectDialog = () => import("@/components/dashboard/project-dialog").
 const SurveyDialog = dynamic(loadSurveyDialog, { ssr: false });
 const ProjectDialog = dynamic(loadProjectDialog, { ssr: false });
 import { clicks, irOf, summarize, type IrFormula } from "@/lib/metrics";
-import { deleteProject, saveProject, useReady, useStore } from "@/lib/store";
+import { api, deleteProject, saveProject, useReady, useStore } from "@/lib/store";
 import { useAuth } from "@/components/auth";
 import type { Notice, PaymentStatus, Project, Status } from "@/lib/types";
 
@@ -34,6 +34,7 @@ export function Fieldwork() {
   const [exportTo, setExportTo] = useState("");
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const closeNotice = useCallback(() => setNotice(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
 
@@ -70,6 +71,18 @@ export function Fieldwork() {
     if (!project) return;
     const r = await saveProject({ ...project, paymentStatus, expectedPaymentDate });
     if (!r.ok) setNotice({ tone: "danger", title: "Payment details not saved", body: r.error ?? "Could not save payment details." });
+  };
+  const onToggleStatus = async (project: Project) => {
+    setStatusBusyId(project.id);
+    const r = project.status === "Live"
+      ? await saveProject({ ...project, status: "Paused" })
+      : await api(`/api/surveys/${encodeURIComponent(project.id)}/start`, "POST");
+    setStatusBusyId(null);
+    if (!r.ok) {
+      setNotice({ tone: "danger", title: "Survey status not updated", body: r.error ?? "Could not update survey status." });
+      return;
+    }
+    setNotice({ tone: "success", title: project.status === "Live" ? "Survey paused" : "Survey started", body: `${project.id} · ${project.name}` });
   };
   const warmExport = () => { void import("@/lib/export-xlsx"); void import("exceljs"); };
   const exportXlsx = async () => {
@@ -120,7 +133,7 @@ export function Fieldwork() {
         <IrLoiChart list={fieldwork} formula={formula} />
       </div>
 
-      <ProjectTable list={list} total={projects.length} formula={formula} sort={sort} stats={snapshot?.stats ?? {}} onSort={onSort} onPayment={onPayment}
+      <ProjectTable list={list} total={projects.length} formula={formula} sort={sort} stats={snapshot?.stats ?? {}} onSort={onSort} onPayment={onPayment} onToggleStatus={onToggleStatus} statusBusyId={statusBusyId}
         onLinks={(id) => setDialog({ kind: "survey", id })} onEdit={(id) => setDialog({ kind: "project", id })} onDelete={onDelete}
         warmLinks={loadSurveyDialog} warmEdit={loadProjectDialog} canLinks={can("survey.create")} canEdit={can("project.write")} canDelete={can("project.delete")} />
 

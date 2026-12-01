@@ -4,16 +4,22 @@
 import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button, Field, Input } from "@/components/ui";
-import { DISPOSITIONS } from "@/lib/metrics";
-import { cleanBase, LOI_MIN, OUTCOMES, outcomeUrls, RESP_ID } from "@/lib/links";
+import { cleanBase, fixedOutcomeUrls, LOI_MIN, OUTCOMES, RESP_ID } from "@/lib/links";
 import { cn } from "@/lib/utils";
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = "Copy", disabled = false, className, variant = "outline" }: { text: string; label?: string; disabled?: boolean; className?: string; variant?: "primary" | "outline" | "ghost" | "danger" }) {
   const [done, setDone] = useState(false);
   async function copy() {
     try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* clipboard blocked */ }
   }
-  return <Button size="sm" variant="outline" onClick={copy}>{done ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{done ? "Copied" : "Copy"}</Button>;
+  return <Button size="sm" variant={variant} onClick={copy} disabled={disabled} className={className}>{done ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{done ? "Copied" : label}</Button>;
+}
+
+/** Copies all four shared redirects with their statuses already filled in. */
+export function CopyRedirectsButton({ base }: { base: string }) {
+  const urls = fixedOutcomeUrls(base);
+  const text = OUTCOMES.map((o) => `${o.label}: ${urls[o.key]}`).join("\n");
+  return <CopyButton text={text} label="Copy redirects" disabled={!base} variant="primary" className="h-8 shrink-0 whitespace-nowrap px-3" />;
 }
 
 type Tone = { text: string; soft: string; dot: string };
@@ -54,17 +60,6 @@ export function BaseUrlField({ state, label = "Public base URL of this system" }
     <Field label={label} error={state.invalid ? "Enter a full http(s) address" : undefined}>
       <Input value={state.raw} onChange={(e) => state.set(e.target.value)} placeholder="https://surveys.yourcompany.com" inputMode="url" />
     </Field>
-  );
-}
-
-/** The four end-of-survey redirect URLs a company sets on its survey platform. */
-export function OutcomeUrls({ pid, base }: { pid: string; base: string }) {
-  if (!base) return <p className="text-xs text-muted-foreground">Enter a valid base URL to see the redirect URLs.</p>;
-  const urls = outcomeUrls(base, pid);
-  return (
-    <div className="space-y-2.5">
-      {OUTCOMES.map((o) => <UrlRow key={o.key} label={`${o.label} · ${o.note}`} url={urls[o.key]} tone={DISPOSITIONS.find((d) => d.param === o.key)} />)}
-    </div>
   );
 }
 
