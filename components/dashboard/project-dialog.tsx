@@ -91,11 +91,11 @@ export function ProjectDialog({ id, onClose, onSaved }: { id?: string; onClose: 
             Save the company link to mark the project Awarded. Start it explicitly when you are ready; only then will the respondent link accept traffic.
           </p>
           <div className="space-y-3">
-            <Field label="Survey link" error={err.surveyUrl}><Input name="surveyUrl" defaultValue={editing?.surveyUrl} placeholder="https://survey.client.com/s/abc123" /></Field>
+            <Field label="Survey link" error={err.surveyUrl}><Input name="surveyUrl" placeholder="https://survey.client.com/s/abc123" /></Field>
             <div className="grid grid-cols-3 gap-3">
-              <Field label="Respondent ID parameter"><Input name="ridParam" defaultValue={editing?.ridParam ?? "rid"} /></Field>
-              <Field label="Unique links to generate" error={err.invited}><Input name="invited" type="number" min={editing?.invited ?? 0} max={20000} defaultValue={editing?.invited ?? 0} /></Field>
-              <Field label="Mark dropped after (min)"><Input name="timeoutMin" type="number" min={5} defaultValue={editing?.timeoutMin ?? 30} /></Field>
+              <Field label="Respondent ID parameter"><Input name="ridParam" defaultValue="rid" /></Field>
+              <Field label="Unique links to generate" error={err.invited}><Input name="invited" type="number" min={0} max={20000} defaultValue={0} /></Field>
+              <Field label="Mark dropped after (min)"><Input name="timeoutMin" type="number" min={5} defaultValue={30} /></Field>
             </div>
             <p className="text-[10.5px] text-muted-foreground">
               Unique links are what make “not opened” countable: any link nobody clicked stays Not opened. Leave at 0 to track open-link traffic only. Raising the number later adds links; it never removes them.
@@ -110,17 +110,17 @@ export function ProjectDialog({ id, onClose, onSaved }: { id?: string; onClose: 
             Complete / Terminate / Quota Full URL with their ID. The URLs are saved once per panel (see the Panels page) and reused here.
           </p>
           <Field label="Panel company">
-            <Select name="panelId" defaultValue={editing?.panelId ?? ""}>
+            <Select name="panelId" defaultValue="">
               <option value="">None (show a thank-you page)</option>
-              {panels.filter((p) => p.active || p.id === editing?.panelId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {panels.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </Field>
-          <details className="mt-3" open={!!editing && Object.keys(editing.redirectOverrides ?? {}).length > 0}>
+          <details className="mt-3">
             <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">Project-specific URLs (only if the panel gave special ones for this project)</summary>
             <div className="mt-2 grid gap-3 sm:grid-cols-2">
               {PANEL_OUTCOMES.map((o) => (
                 <Field key={o.key} label={o.label} error={err[`ov_${o.key}`]}>
-                  <Input name={`ov_${o.key}`} defaultValue={editing?.redirectOverrides?.[o.key] ?? ""} placeholder="Leave empty to use the panel's URL" className="font-mono text-[11px]" />
+                  <Input name={`ov_${o.key}`} placeholder="Leave empty to use the panel's URL" className="font-mono text-[11px]" />
                 </Field>
               ))}
             </div>

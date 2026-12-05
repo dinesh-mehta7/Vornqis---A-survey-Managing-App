@@ -59,8 +59,10 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
     let active = true;
     const timer = setTimeout(async () => {
       const r = await api("/api/surveys/inspect", "POST", { url: intakeUrl });
-      if (active && r.ok && !nameEdited && typeof r.details?.title === "string" && r.details.title.trim()) {
-        setSuggestedName(r.details.title.trim());
+      const details = r.details as { title?: unknown } | undefined;
+      const title = typeof details?.title === "string" ? details.title.trim() : "";
+      if (active && r.ok && !nameEdited && title) {
+        setSuggestedName(title);
       }
     }, 650);
     return () => { active = false; clearTimeout(timer); };
