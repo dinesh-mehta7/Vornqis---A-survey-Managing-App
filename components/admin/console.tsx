@@ -1,15 +1,15 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { DatabaseBackup, Eraser, FlaskConical, Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, PageHeader, Segmented, Select, Toast } from "@/components/ui";
 import { useAuth } from "@/components/auth";
 import { ROLE_HINT, ROLE_LABEL } from "@/lib/roles";
-import { adminAction, api, useStore } from "@/lib/store";
+import { adminAction, api } from "@/lib/store";
 import type { AuditEntry, Notice, Role, User } from "@/lib/types";
 import { fmtDate, fmtTime } from "@/lib/utils";
 
 type Tab = "users" | "audit" | "maintenance";
-const ROLE_TONE = { admin: "danger", manager: "info", client: "neutral", employee: "success" } as const;
+const ROLE_TONE = { admin: "danger", manager: "info", employee: "success" } as const;
 
 export function AdminConsole() {
   const [tab, setTab] = useState<Tab>("users");
@@ -61,7 +61,7 @@ function Users({ onNotice }: { onNotice: (n: Notice) => void }) {
                 <td className="px-3 py-3"><p className="font-semibold">{u.name}{u.id === me.id && <span className="ml-1.5 font-normal text-muted-foreground">(you)</span>}</p><p className="text-muted-foreground">{u.email}</p></td>
                 <td className="px-3 py-3"><Badge tone={ROLE_TONE[u.role]}>{ROLE_LABEL[u.role]}</Badge></td>
                 <td className="max-w-[18rem] px-3 py-3 text-muted-foreground">
-                  {u.role === "employee" ? "Approved surveys (own dashboard)" : u.role !== "client" ? "All projects" : u.projectIds.length ? <span className="font-mono">{u.projectIds.join(", ")}</span> : <span className="text-warning">None yet</span>}
+                  {u.role === "employee" ? "Links, progress, pay" : "All projects"}
                 </td>
                 <td className="whitespace-nowrap px-3 py-3 text-muted-foreground">{u.lastLoginAt ? `${fmtDate(u.lastLoginAt)} ${fmtTime(u.lastLoginAt).slice(0, 5)}` : "Never"}</td>
                 <td className="px-3 py-3">{u.active ? <Badge tone="success">Active</Badge> : <Badge>Deactivated</Badge>}{u.mustChange && <Badge tone="warning" className="ml-1">Password pending</Badge>}</td>
@@ -81,17 +81,13 @@ function Users({ onNotice }: { onNotice: (n: Notice) => void }) {
 }
 
 function UserDialog({ user, onClose, onSaved }: { user?: User; onClose: () => void; onSaved: (list: User[], msg: string) => void }) {
-  const { projects } = useStore();
-  const [role, setRole] = useState<Role>(user?.role ?? "client");
-  const [picked, setPicked] = useState<string[]>(user?.projectIds ?? []);
+  const [role, setRole] = useState<Role>(user?.role ?? "employee");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const ids = useMemo(() => [...new Set([...projects.map((p) => p.id), ...picked])], [projects, picked]);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setErr("");
     const f = new FormData(e.currentTarget);
-    const body: Record<string, unknown> = { name: f.get("name"), role, projectIds: role === "client" ? picked : [] };
+    const body: Record<string, unknown> = { name: f.get("name"), role, projectIds: [] };
     if (!user) { body.email = f.get("email"); body.password = f.get("password"); }
     else if (f.get("password")) body.password = f.get("password");
     const r = user ? await api(`/api/users/${user.id}`, "PATCH", body) : await api("/api/users", "POST", body);
@@ -110,24 +106,6 @@ function UserDialog({ user, onClose, onSaved }: { user?: User; onClose: () => vo
           <Field label={user ? "New password (leave empty to keep)" : "Temporary password"}><Input name="password" type="password" autoComplete="new-password" required={!user} minLength={10} placeholder="10+ characters, letters and numbers" /></Field>
         </div>
         <p className="rounded border bg-muted/50 p-2.5 text-xs text-muted-foreground">{ROLE_HINT[role]} The user must choose their own password at next sign-in whenever you set one here.</p>
-        {role === "client" && (
-          <fieldset className="rounded-lg border p-3">
-            <legend className="px-1 text-xs font-semibold uppercase tracking-wider">Projects this company can see (its own submissions are added automatically)</legend>
-            {ids.length === 0 ? <p className="text-xs text-muted-foreground">No projects yet. Add a project first, then edit this user.</p> : (
-              <div className="grid max-h-48 gap-1 overflow-y-auto sm:grid-cols-2">
-                {ids.map((id) => {
-                  const p = projects.find((x) => x.id === id);
-                  return (
-                    <label key={id} className="flex cursor-pointer items-start gap-2 rounded px-2 py-1.5 text-xs hover:bg-muted">
-                      <input type="checkbox" checked={picked.includes(id)} onChange={() => toggle(id)} className="mt-0.5" />
-                      <span><span className="font-mono font-medium">{id}</span> {p?.name ?? "(deleted project)"}<span className="block text-muted-foreground">{p?.client}</span></span>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-          </fieldset>
-        )}
         {err && <p role="alert" className="text-xs text-destructive">{err}</p>}
         <div className="flex justify-end gap-2 border-t pt-3">
           <Button variant="outline" onClick={onClose}>Cancel</Button>

@@ -39,7 +39,7 @@ function safeLookup(hostname: string, options: dns.LookupOptions | LookupCb, cb?
 
 const PORTS = new Set(["", "80", "443", "8080", "8443"]);
 
-function once(url: URL): Promise<{ status: number; location?: string }> {
+function once(url: URL, readHtml = false): Promise<{ status: number; location?: string; body?: string }> {
   return new Promise((resolve, reject) => {
     if (!/^https?:$/.test(url.protocol)) return reject(Object.assign(new Error("protocol"), { code: "EPROTO_BLOCKED" }));
     if (!PORTS.has(url.port)) return reject(Object.assign(new Error("port"), { code: "EPORT_BLOCKED" }));
@@ -50,11 +50,45 @@ function once(url: URL): Promise<{ status: number; location?: string }> {
       hostname: host, port: url.port || undefined, path: url.pathname + url.search, method: "GET", agent: false, timeout: 8000,
       lookup: safeLookup as unknown as net.LookupFunction,
       headers: { "User-Agent": "SurveyHub-LinkCheck/1.0", Accept: "text/html,*/*;q=0.8" },
-    }, (res) => { resolve({ status: res.statusCode ?? 0, location: res.headers.location }); res.destroy(); });
+    }, (res) => {
+      if (!readHtml || !String(res.headers["content-type"] ?? "").toLowerCase().includes("text/html")) {
+        resolve({ status: res.statusCode ?? 0, location: res.headers.location }); res.destroy(); return;
+      }
+      const chunks: Buffer[] = []; let size = 0;
+      res.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > 512_000) { res.destroy(); return; }
+        chunks.push(chunk);
+      });
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, location: res.headers.location, body: Buffer.concat(chunks).toString("utf8") }));
+      res.on("close", () => { if (!res.complete) resolve({ status: res.statusCode ?? 0, location: res.headers.location, body: Buffer.concat(chunks).toString("utf8") }); });
+    });
     req.on("timeout", () => req.destroy(Object.assign(new Error("timeout"), { code: "ETIMEOUT" })));
     req.on("error", reject);
     req.end();
   });
+}
+
+const decodeHtml = (s: string) => s.replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).trim();
+
+export async function inspectSurveyLink(raw: string): Promise<{ title: string; description: string; finalUrl: string }> {
+  let url = new URL(raw);
+  for (let hop = 0; hop < 5; hop++) {
+    const r = await once(url, true);
+    if (r.status >= 300 && r.status < 400 && r.location) {
+      if (hop === 4) break;
+      url = new URL(r.location, url); continue;
+    }
+    const html = r.body ?? "";
+    const meta = (key: string) => {
+      const re = new RegExp(`<meta\\b(?=[^>]*(?:name|property)=[\"']${key}[\"'])[^>]*>`, "i");
+      const tag = html.match(re)?.[0] ?? "";
+      return decodeHtml(tag.match(/content=[\"']([^\"']*)[\"']/i)?.[1] ?? "");
+    };
+    const title = meta("og:title") || meta("twitter:title") || decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
+    return { title: title.slice(0, 120), description: (meta("og:description") || meta("description")).slice(0, 300), finalUrl: url.toString() };
+  }
+  return { title: "", description: "", finalUrl: url.toString() };
 }
 
 export interface LinkCheck { ok: boolean; status?: number; note: string }

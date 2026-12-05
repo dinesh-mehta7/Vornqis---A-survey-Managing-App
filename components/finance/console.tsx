@@ -76,15 +76,19 @@ export function MoneyTrackConsole() {
   const totalOutflow = monthlyPayroll + allExpenses;
 
   return <div className="space-y-4">
-    <PageHeader title="Money Track" subtitle="Survey revenue, employee payroll and recurring business expenses in one place."
-      actions={<div className="flex items-center gap-3">
-        <label htmlFor="money-track-section" className="shrink-0 text-xs font-medium text-muted-foreground">Money Track section</label>
-        <Select id="money-track-section" className="w-56" value={section} onChange={(e) => setSection(e.target.value as FinanceSection)}>
-          <option value="surveys">Survey payments</option>
-          <option value="salaries">Employee salaries</option>
-          <option value="expenses">Expenses</option>
-        </Select>
-      </div>} />
+    <PageHeader title="Money Track" subtitle="Survey revenue, employee payroll and recurring business expenses in one place." />
+
+    <Card className="flex flex-wrap items-center justify-between gap-3 p-3">
+      <div>
+        <p className="text-xs font-semibold">Finance section</p>
+        <p className="text-[11px] text-muted-foreground">Choose what you want to manage.</p>
+      </div>
+      <Select id="money-track-section" className="w-full sm:w-60" value={section} onChange={(e) => setSection(e.target.value as FinanceSection)} aria-label="Finance section">
+        <option value="surveys">Survey payments</option>
+        <option value="salaries">Employee salaries</option>
+        <option value="expenses">Expenses</option>
+      </Select>
+    </Card>
 
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6" aria-label="Financial summary">
       {[["Survey revenue", money(projects.reduce((s, p) => s + (p.paymentAmount ?? 0), 0)), "Across all projects"], ["Received from surveys", money(receivedRevenue), "Payments marked done"], ["Pending payments", money(pendingRevenue), "Expected from survey clients"], ["Monthly payroll", money(monthlyPayroll), "Monthly equivalent"], ["Unpaid expenses", money(pendingExpenses), "One-time and recurring"], ["Total expenses", money(totalOutflow), "Payroll + all expenses"]].map(([label, value, hint]) =>

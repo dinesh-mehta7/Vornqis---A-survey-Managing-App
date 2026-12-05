@@ -74,19 +74,23 @@ export interface MyAttempt {
   pid: string; name: string; rid: string; status: RespondentStatus;
   invitedAt: string | null; openedAt: string | null; endedAt: string | null; loi: number | null;
 }
-export interface EmployeeView { available: AvailableSurvey[]; attempts: MyAttempt[] }
+export interface EmployeeView {
+  available: AvailableSurvey[];
+  attempts: MyAttempt[];
+  salary: { amount: number; frequency: string };
+}
 
 export type Tone = "success" | "warning" | "danger";
 export interface Notice { tone: Tone; title: string; body: string }
 export type RedirectResult = Notice & { code: "ok" | "duplicate" | "invalid"; /** Where the respondent is sent next (panel URL), if one is configured. */ redirectTo?: string };
 
 // ── Accounts ──
-/** admin = everything · manager = runs surveys and projects · client = the company: read-only view of its own surveys · employee = takes surveys. */
-export type Role = "admin" | "manager" | "client" | "employee";
+/** Three account roles: admin, manager, employee. */
+export type Role = "admin" | "manager" | "employee";
 /** What the browser may see of an account. Password hashes never leave the server. */
 export interface User {
   id: string; name: string; email: string; role: Role; active: boolean;
-  /** Clients only see these projects. Admins and managers see every project. */
+  /** Legacy field retained for existing accounts; project scope is managed by role permissions. */
   projectIds: string[];
   /** Set when an admin created or reset the password: the user must choose their own before continuing. */
   mustChange: boolean;

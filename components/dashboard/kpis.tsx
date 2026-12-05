@@ -55,7 +55,7 @@ export function Kpis({ s, formula, onFormula, projectNames }: { s: Summary; form
 
   const irStatuses: RespondentStatus[] = formula === "standard" ? ["completed", "terminated"] : ["completed", "terminated", "overquota"];
   return (
-    <section aria-label="Key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+    <section aria-label="Key figures" className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6 xl:gap-3">
       {DISPOSITIONS.map((d) => d.key === "completes" ? (
         <Kpi key={d.key} label={d.label} accent={d.dot} value={fmt(s.completes)} chip={`${s.quotaPct}% of quota`} chipClass={d.text} foot={`Target: ${fmt(s.target)}`} onClick={() => showDetails("Completes", statusFor.completes)}>
           <div className="mt-2.5 h-1 overflow-hidden rounded-sm bg-muted"><div className={cn("h-full", d.dot)} style={{ width: `${s.quotaPct}%` }} /></div>
@@ -63,7 +63,7 @@ export function Kpis({ s, formula, onFormula, projectNames }: { s: Summary; form
       ) : (
         <Kpi key={d.key} label={d.label} accent={d.dot} value={fmt(s[d.key])} chip={share(s[d.key])} chipClass={d.text} foot={d.note} onClick={() => showDetails(d.label, statusFor[d.key])} />
       ))}
-      <Kpi label="Incidence rate" accent="bg-gold" value={`${s.ir.toFixed(1)}%`} valueClass="text-primary" chip={`Est ${s.estIr.toFixed(1)}%`} foot={IR_FORMULAS[formula]} onClick={() => showDetails("Incidence rate contributors", irStatuses)}>
+      <Kpi label="Incidence rate" accent="bg-primary" value={`${s.ir.toFixed(1)}%`} valueClass="text-primary" chip={`Est ${s.estIr.toFixed(1)}%`} foot={IR_FORMULAS[formula]} onClick={() => showDetails("Incidence rate contributors", irStatuses)}>
         <select value={formula} onClick={(e) => e.stopPropagation()} onChange={(e) => onFormula(e.target.value as IrFormula)} aria-label="IR formula" title={IR_FORMULAS[formula]}
           className="ui-field mt-2 h-6 w-full cursor-pointer rounded border bg-muted/50 px-1.5 text-[10.5px] font-medium focus-visible:outline-none">
           {(Object.keys(IR_FORMULAS) as IrFormula[]).map((k) => <option key={k} value={k}>{k === "standard" ? "Standard" : "Inclusive of overquota"}</option>)}

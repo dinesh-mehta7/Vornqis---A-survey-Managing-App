@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   if (!pid) {
     try { pid = await projectIdForRid(q.get("rid")) ?? ""; } catch { /* handled as an unrecognized respondent below */ }
   }
-  if (!pid) return html("Survey not identified", "This respondent ID is not linked to one survey. Please contact the person who sent you the survey.", false, 400);
+  if (!pid) return html("Survey not identified", "This ID was not issued by a tracked survey link. Configure a project redirect that includes pid=SH-101, or return the exact respondent ID from the /s/SH-101 link.", false, 400);
 
   let known = true; // if the database cannot answer right now, trust the link and let the retry sort it out
   try { known = (await entryProject(pid)) !== null; } catch { /* unreachable: keep going */ }

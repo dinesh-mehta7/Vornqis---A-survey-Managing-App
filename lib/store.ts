@@ -1,13 +1,14 @@
 "use client";
-// Client data layer. Projects and all respondent tracking live on the server. This file subscribes to a
-// Server-Sent Events stream (with polling as a fallback), so every screen updates by itself the moment a respondent
-// opens or finishes. The server only ever sends what the signed-in account may see.
+// Client data layer. Projects and respondent tracking live on the server. Fetch snapshots on load,
+// every ten minutes, or when the user requests a reload. The server only sends permitted data.
 import { useSyncExternalStore } from "react";
 import type { Panel, Project, RedirectResult, Snapshot } from "./types";
 
-interface Live { snapshot: Snapshot | null; connected: boolean; error: boolean; receivedAt: number }
-let live: Live = { snapshot: null, connected: false, error: false, receivedAt: 0 };
+interface Live { snapshot: Snapshot | null; error: boolean; receivedAt: number }
+let live: Live = { snapshot: null, error: false, receivedAt: 0 };
 let started = false;
+let snapshotPull: Promise<boolean> | null = null;
+let liveStream: EventSource | null = null;
 
 const subs = new Set<() => void>();
 const emit = () => { view = null; subs.forEach((f) => f()); };
@@ -24,30 +25,40 @@ function apply(s: Snapshot, allowEqualVersion = false) {
 function startLive() {
   if (started || typeof window === "undefined") return;
   started = true;
-  let pullInFlight = false;
-  const pull = async () => {
-    if (pullInFlight) return;
-    pullInFlight = true;
+  void refreshStore();
+  // The server pushes a fresh snapshot as soon as a respondent opens or finishes a survey.
+  // EventSource reconnects automatically; the slower fetch below remains a cross-worker fallback.
+  if (typeof EventSource !== "undefined") {
+    liveStream = new EventSource("/api/stream");
+    liveStream.addEventListener("snapshot", (event) => {
+      try { apply(JSON.parse((event as MessageEvent<string>).data) as Snapshot, true); }
+      catch { /* Ignore malformed pushes; the next stream event or fallback refresh will recover. */ }
+    });
+  }
+  // Snapshots aggregate respondent counts, recent activity, events and panels.
+  // Keep automatic refresh infrequent; users can always reload manually.
+  setInterval(() => { void refreshStore(); }, 10 * 60_000);
+}
+
+/** Fetch a fresh snapshot on demand (or as the infrequent cross-worker fallback). */
+export function refreshStore(): Promise<boolean> {
+  if (snapshotPull) return snapshotPull;
+  const request = (async () => {
     try {
-      const r = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(12_000) });
-      if (r.status === 401) { toLogin(); return; }
+      const r = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+      if (r.status === 401) { toLogin(); return false; }
       if (!r.ok) throw new Error(`Snapshot request failed (${r.status}).`);
       apply(await r.json() as Snapshot);
+      return true;
     } catch {
       if (!live.snapshot) setLive({ error: true });
+      return false;
     } finally {
-      pullInFlight = false;
+      snapshotPull = null;
     }
-  };
-  void pull();
-  const es = new EventSource("/api/stream");
-  es.addEventListener("snapshot", (e) => apply(JSON.parse((e as MessageEvent).data)));
-  es.onopen = () => setLive({ connected: true });
-  es.onerror = () => setLive({ connected: false });
-  // SSE notifications are process-local: a write handled by another serverless/dev worker
-  // cannot wake this connection. Keep a light snapshot poll running even while SSE is open
-  // so projects and fieldwork updates converge across workers instead of waiting for the 30s SSE tick.
-  setInterval(() => { void pull(); }, 5000);
+  })();
+  snapshotPull = request;
+  return request;
 }
 
 async function send(url: string, method: string, body?: unknown) {
@@ -59,12 +70,53 @@ async function send(url: string, method: string, body?: unknown) {
 }
 export { send as api };
 
+/** Apply a successful project write locally so mutation screens don't wait for a full analytics rebuild. */
+export function upsertProject(project: Project) {
+  if (!live.snapshot) return;
+  const current = live.snapshot;
+  const exists = current.projects.some((p) => p.id === project.id);
+  const stats = current.stats[project.id] ?? { total: 0, notOpened: 0, opened: 0, inProgress: 0, completed: 0, terminated: 0, overquota: 0, security: 0, dropped: 0, avgLoi: 0, lastAt: null };
+  apply({ ...current, v: Math.max(current.v + 1, Date.now() * 1000), at: new Date().toISOString(), projects: exists ? current.projects.map((p) => p.id === project.id ? project : p) : [...current.projects, project], stats: { ...current.stats, [project.id]: stats } }, true);
+}
+
+export function removeProjectLocally(id: string) {
+  const current = live.snapshot;
+  if (!current) return null;
+  apply({ ...current, v: Math.max(current.v + 1, Date.now() * 1000), at: new Date().toISOString(), projects: current.projects.filter((p) => p.id !== id) }, true);
+  return current;
+}
+
+function restoreProjectLocally(id: string, previous: Snapshot | null) {
+  const current = live.snapshot;
+  if (!current || !previous) return;
+  const oldProject = previous.projects.find((p) => p.id === id);
+  const projects = oldProject
+    ? current.projects.some((p) => p.id === id) ? current.projects.map((p) => p.id === id ? oldProject : p) : [...current.projects, oldProject]
+    : current.projects.filter((p) => p.id !== id);
+  const stats = { ...current.stats };
+  if (previous.stats[id]) stats[id] = previous.stats[id]; else delete stats[id];
+  apply({ ...current, v: Math.max(current.v + 1, Date.now() * 1000), at: new Date().toISOString(), projects, stats }, true);
+}
+
+export async function saveProject(project: Partial<Project> & { id: string }) {
+  const previous = live.snapshot;
+  if ("name" in project && "client" in project && "status" in project) upsertProject(project as Project);
+  try {
+    const result = await send("/api/projects", "POST", project);
+    if (!result.ok) restoreProjectLocally(project.id, previous);
+    return result;
+  } catch {
+    restoreProjectLocally(project.id, previous);
+    return { ok: false, error: "Could not save the project. Check your connection and try again." };
+  }
+}
+
 // ── Hooks ──
-const EMPTY = { projects: [] as Project[], snapshot: null as Snapshot | null, connected: false, error: false, receivedAt: 0 };
+const EMPTY = { projects: [] as Project[], snapshot: null as Snapshot | null, error: false, receivedAt: 0 };
 let view: typeof EMPTY | null = null;
 function getView() {
   startLive();
-  return (view ??= { projects: live.snapshot?.projects ?? EMPTY.projects, snapshot: live.snapshot, connected: live.connected, error: live.error, receivedAt: live.receivedAt });
+  return (view ??= { projects: live.snapshot?.projects ?? EMPTY.projects, snapshot: live.snapshot, error: live.error, receivedAt: live.receivedAt });
 }
 const subscribe = (cb: () => void) => { startLive(); subs.add(cb); return () => { subs.delete(cb); }; };
 
@@ -76,8 +128,37 @@ export const usePanels = (): Panel[] => useStore().snapshot?.panels ?? [];
 export const useReady = () => { const s = useStore(); return s.snapshot !== null; };
 
 // ── Actions (the server decides whether the signed-in role may do them) ──
-export const saveProject = (p: Partial<Project> & { id: string }) => send("/api/projects", "POST", p);
-export const deleteProject = (id: string) => send(`/api/projects/${encodeURIComponent(id)}`, "DELETE");
+export async function deleteProject(id: string) {
+  const previous = removeProjectLocally(id);
+  try {
+    const result = await send(`/api/projects/${encodeURIComponent(id)}`, "DELETE");
+    if (!result.ok && previous) apply({ ...previous, v: Math.max(previous.v + 2, Date.now() * 1000), at: new Date().toISOString() }, true);
+    return result;
+  } catch (error) {
+    if (previous) apply({ ...previous, v: Math.max(previous.v + 2, Date.now() * 1000), at: new Date().toISOString() }, true);
+    throw error;
+  }
+}
+
+/** Start several awarded surveys concurrently without waiting for a dashboard-wide analytics refresh. */
+export async function startProjects(ids: string[]) {
+  const unique = [...new Set(ids)];
+  const previous = live.snapshot;
+  if (previous) {
+    const wanted = new Set(unique);
+    apply({ ...previous, v: Math.max(previous.v + 1, Date.now() * 1000), at: new Date().toISOString(), projects: previous.projects.map((p) => wanted.has(p.id) ? { ...p, status: "Live" } : p) }, true);
+  }
+  const results = await Promise.all(unique.map(async (id) => {
+    try {
+      const r = await send(`/api/surveys/${encodeURIComponent(id)}/start`, "POST");
+      return { id, ok: !!r.ok, error: r.error };
+    } catch {
+      return { id, ok: false, error: "Check your connection and try again." };
+    }
+  }));
+  for (const result of results) if (!result.ok) restoreProjectLocally(result.id, previous);
+  return { started: results.filter((r) => r.ok).map((r) => r.id), failures: results.filter((r) => !r.ok) };
+}
 export const savePanel = (p: Partial<Panel>) => send("/api/panels", "POST", p);
 export const deletePanel = (id: string) => send(`/api/panels/${encodeURIComponent(id)}`, "DELETE");
 export const simulateTraffic = (pid: string, count: number) => send("/api/simulate", "POST", { pid, count });

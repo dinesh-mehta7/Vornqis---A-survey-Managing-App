@@ -1,4 +1,4 @@
-// Server-Sent Events: pushes a fresh snapshot whenever anything changes + a 30s tick.
+// Server-Sent Events: pushes a fresh snapshot whenever anything changes + a 10-minute fallback tick.
 import { guard, userFromRequest } from "@/lib/server/auth";
 import { snapshotFor, subscribe } from "@/lib/server/db";
 export const dynamic = "force-dynamic";
@@ -16,11 +16,10 @@ export async function GET(req: Request) {
         try { ctrl.enqueue(enc.encode(`event: snapshot\ndata: ${JSON.stringify(await snapshotFor(u))}\n\n`)); } catch { stop(); }
       };
       const unsub = subscribe(() => { send().catch(console.error); });
-      const tick = setInterval(() => { send().catch(console.error); }, 30_000);
+      const tick = setInterval(() => { send().catch(console.error); }, 10 * 60_000);
       const ka = setInterval(() => { try { ctrl.enqueue(enc.encode(`: ka\n\n`)); } catch { stop(); } }, 20_000);
       stop = () => { unsub(); clearInterval(tick); clearInterval(ka); try { ctrl.close(); } catch { /* already closed */ } };
       req.signal.addEventListener("abort", stop);
-      send().catch(console.error);
     },
     cancel() { stop(); },
   });

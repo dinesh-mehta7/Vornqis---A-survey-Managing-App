@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Activity, CalendarDays, Download, Play, Search } from "lucide-react";
+import { Activity, ArrowLeft, CalendarDays, Download, Play, RefreshCw, Search } from "lucide-react";
 import { Button, Card, CardHeader, DatePicker, Dialog, EmptyState, Input, Select, Skeleton, Toast } from "@/components/ui";
 import { EventRow } from "@/components/dashboard/activity-feed";
 import { tip } from "@/components/dashboard/charts";
 import { RESPONDENT, RESPONDENT_STATUS } from "@/lib/metrics";
-import { simulateTraffic, useReady, useStore } from "@/lib/store";
+import { refreshStore, simulateTraffic, useReady, useStore } from "@/lib/store";
 import { useAuth } from "@/components/auth";
 import { useNow } from "@/lib/hooks";
 import type { Notice, ProjectStats, Respondent, RespondentStatus } from "@/lib/types";
@@ -38,7 +38,7 @@ function StackBar({ s, className }: { s: ProjectStats; className?: string }) {
 }
 
 export default function MonitorPage() {
-  const { snapshot, connected, receivedAt } = useStore();
+  const { snapshot, receivedAt, error: storeError } = useStore();
   const ready = useReady();
   const { can } = useAuth();
   const now = useNow(1000);
@@ -47,6 +47,8 @@ export default function MonitorPage() {
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<Respondent[]>([]);
   const [total, setTotal] = useState(0);
+  const [rowsError, setRowsError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<Notice | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -69,22 +71,26 @@ export default function MonitorPage() {
     window.history.replaceState(null, "", u);
   }
 
-  // Refetch the respondent list whenever the server pushes a change, or the filters change.
+  // Refetch the respondent list whenever a snapshot refreshes, or the filters change.
   const version = snapshot?.v;
   useEffect(() => {
     if (version === undefined) return;
     const ctl = new AbortController();
     const fetchRows = async () => {
-      const q = new URLSearchParams({ status: filter, q: search, limit: "150" });
+        const q = new URLSearchParams({ status: filter, q: search, limit: "500" });
       try {
-        const r = await fetch(`/api/projects/${encodeURIComponent(pid)}/respondents?${q}`, { signal: ctl.signal, cache: "no-store" }).then((x) => x.json());
+        const response = await fetch(`/api/projects/${encodeURIComponent(pid)}/respondents?${q}`, { signal: ctl.signal, cache: "no-store" });
+        if (!response.ok) throw new Error(`Respondent request failed (${response.status}).`);
+        const r = await response.json();
         const next = new Map<string, string>((r.rows as Respondent[]).map((x) => [`${x.pid}|${x.rid}`, x.status]));
         const key = `${pid}|${filter}|${search}`;
         const fl = new Set<string>();
         if (key === lastKey.current) for (const [k, st] of next) if (prev.current.get(k) !== st) fl.add(k);
         lastKey.current = key; prev.current = next;
-        setFlash(fl); setRows(r.rows); setTotal(r.total);
-      } catch { /* aborted or offline: keep what is on screen */ }
+        setFlash(fl); setRows(r.rows); setTotal(r.total); setRowsError("");
+      } catch {
+        if (!ctl.signal.aborted) setRowsError("Could not load respondent details. Check your connection and reload.");
+      }
     };
     if (!search) {
       fetchRows();
@@ -101,6 +107,20 @@ export default function MonitorPage() {
     setNotice({ tone: "success", title: `Simulating 15 respondents · ${target.id}`, body: "They open, then finish or drop over the next ~30 seconds, through the same path as real traffic." });
   }
 
+  async function reload() {
+    setRefreshing(true);
+    const ok = await refreshStore();
+    setRefreshing(false);
+    if (!ok) setNotice({ tone: "danger", title: "Could not refresh", body: "Check your connection and try again." });
+  }
+
+  if (storeError && !ready) return (
+    <Card className="p-8 text-center">
+      <p className="text-sm font-medium">📶 Can’t reach the server</p>
+      <p className="mt-1 text-xs text-muted-foreground">Check your internet connection, then reload.</p>
+      <Button className="mt-4" onClick={reload} disabled={refreshing}><RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />{refreshing ? "Reloading…" : "Reload"}</Button>
+    </Card>
+  );
   if (!ready) return (
     <div className="space-y-4"><Skeleton className="h-9 w-56" /><div className="grid grid-cols-3 gap-3 xl:grid-cols-9">{Array.from({ length: 9 }).map((_, i) => <Skeleton key={i} className="h-20" />)}</div><Skeleton className="h-72" /></div>
   );
@@ -120,17 +140,21 @@ export default function MonitorPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <Link href="/" className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-md border bg-card px-3 text-[13px] font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Back to surveys">
+            <ArrowLeft className="h-4 w-4" /> Back to surveys
+          </Link>
           <h1 className="flex items-center gap-3 text-lg font-semibold tracking-tight">
             Live monitor
-            <span className={cn("flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium", connected ? "text-st-complete" : "text-muted-foreground")}>
-              <span className={cn("h-1.5 w-1.5 rounded-full", connected ? "live-dot bg-st-complete" : "bg-st-dropped")} />
-              {connected ? "Live" : "Reconnecting"}<span className="font-normal text-muted-foreground">· updated {timeAgo(new Date(receivedAt).toISOString(), now)}</span>
+            <span className="flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+              Updates every 10 min<span className="font-normal">· updated {timeAgo(new Date(receivedAt).toISOString(), now)}</span>
             </span>
           </h1>
           <p className="text-[12px] text-muted-foreground">Opens, drop-offs and outcomes update on their own. Nobody has to log anything.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={reload} disabled={refreshing}><RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />{refreshing ? "Reloading…" : "Reload"}</Button>
           <Select className="w-64" value={pid} onChange={(e) => choose(e.target.value)} aria-label="Project">
             <option value="all">All projects</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.id} — {p.name}</option>)}
@@ -236,6 +260,7 @@ export default function MonitorPage() {
               </div>
             </div>
           } />
+        {rowsError && <p role="alert" className="border-b border-destructive/30 bg-destructive/5 px-4 py-2 text-xs text-destructive">{rowsError}</p>}
         {rows.length === 0 ? (
           <EmptyState icon={<Activity className="h-5 w-5" />} title={s.total === 0 ? "No respondents tracked yet" : "Nothing matches this filter"}
             hint={s.total === 0 ? "Send the tracked entry link to respondents, or use Simulate traffic to see how the monitor behaves." : "Clear the filter or search to see everyone."} />
@@ -243,7 +268,7 @@ export default function MonitorPage() {
           <div className="max-h-[28rem] overflow-auto">
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 border-b bg-muted text-muted-foreground">
-                <tr>{["Respondent", "Project", "Status", "Opened", "Time / LOI", "Entries", "Source"].map((h) => <th key={h} scope="col" className="px-4 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">{h}</th>)}</tr>
+                <tr>{["Respondent", "Employee", "Project", "Status", "Opened", "Time / LOI", "Entries", "Source"].map((h) => <th key={h} scope="col" className="px-4 py-2.5 text-[10.5px] font-medium uppercase tracking-wider">{h}</th>)}</tr>
               </thead>
               <tbody className="divide-y">
                 {rows.map((r) => {
@@ -251,6 +276,7 @@ export default function MonitorPage() {
                   return (
                     <tr key={`${r.pid}|${r.rid}`} className={cn(flash.has(`${r.pid}|${r.rid}`) && "row-new")}>
                       <td className="px-4 py-2 font-mono">{r.rid}</td>
+                      <td className="px-4 py-2 font-medium">{r.employee ?? <span className="text-muted-foreground">—</span>}</td>
                       <td className="px-4 py-2 font-mono font-medium text-primary">{r.pid}</td>
                       <td className="px-4 py-2"><span className={cn("inline-flex items-center gap-1.5 rounded px-2 py-0.5 font-semibold", d.soft, d.text)}><span className={cn("h-1.5 w-1.5 rounded-full", d.dot, r.status === "started" && "live-dot")} />{d.label}</span></td>
                       <td className="tabular px-4 py-2 text-muted-foreground">{timeAgo(r.openedAt, now)}</td>

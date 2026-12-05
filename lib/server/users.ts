@@ -83,8 +83,11 @@ function strip(u: { id: string; name: string; email: string; role: string; activ
 }
 
 // ── Audit ──────────────────────────────────────────────────────────────────────
+let auditWritesSincePrune = 0;
 async function addAudit(actorStr: string, action: string, detail: string) {
   await prisma.auditEntry.create({ data: { actorStr, action, detail } });
+  // Keep writes to one round trip for ordinary actions; trim history in small batches.
+  if (++auditWritesSincePrune % 100 !== 0) return;
   const count = await prisma.auditEntry.count();
   if (count > 2000) {
     const oldest = await prisma.auditEntry.findMany({ orderBy: { createdAt: "asc" }, take: count - 2000, select: { id: true } });
@@ -122,7 +125,7 @@ export async function getStoredUser(id: string) {
 
 // ── Writes ─────────────────────────────────────────────────────────────────────
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
-const ROLES: Role[] = ["admin", "manager", "client", "employee"];
+const ROLES: Role[] = ["admin", "manager", "employee"];
 type Res<T = User> = { ok: true; user: T } | { ok: false; error: string };
 function cleanProjects(ids: unknown): string[] { return Array.isArray(ids) ? [...new Set(ids.map(String).filter(Boolean))].slice(0, 500) : []; }
 

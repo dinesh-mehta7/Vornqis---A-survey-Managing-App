@@ -1,24 +1,29 @@
 "use client";
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { AuthProvider } from "@/components/auth";
-import { MobileMenuButton, Sidebar } from "@/components/header";
+import { TopNavigation } from "@/components/header";
 import { usePathname } from "next/navigation";
-import { cn } from "@/lib/utils";
+import { useStore } from "@/lib/store";
 import type { User } from "@/lib/types";
 
 export function AppShell({ user, children }: { user: User; children: ReactNode }) {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);        // mobile drawer
-  const [folded, setFolded] = useState(false);    // desktop rail
-  useEffect(() => { try { setFolded(localStorage.getItem("surveyhub.sidebar") === "folded"); } catch { /* blocked */ } }, []);
-  const toggleFold = () => setFolded((f) => { const n = !f; try { localStorage.setItem("surveyhub.sidebar", n ? "folded" : "open"); } catch { /* blocked */ } return n; });
+  const { snapshot } = useStore();
+  const lastPath = useRef(pathname);
+  const [routeLoading, setRouteLoading] = useState(false);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    setRouteLoading(true);
+    const timer = window.setTimeout(() => setRouteLoading(false), 1100);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+  const loading = !snapshot || routeLoading;
   return (
     <AuthProvider initial={user}>
-      <Sidebar open={open} onClose={() => setOpen(false)} folded={folded} onToggleFold={toggleFold} />
-      <div className={cn("min-w-0 transition-[padding] duration-200", folded ? "lg:pl-14" : "lg:pl-56")}>
-        <MobileMenuButton onClick={() => setOpen(true)} />
-        <main key={pathname} className="route-enter mx-auto min-w-0 w-full max-w-[1440px] overflow-x-hidden px-4 pb-6 pt-14 sm:px-6 lg:px-8 lg:pt-6">{children}</main>
-      </div>
+      {loading && <div className="loading-line" role="progressbar" aria-label="Loading" />}
+      <TopNavigation />
+      <main key={pathname} className="route-enter mx-auto min-w-0 w-full max-w-[1600px] overflow-x-hidden px-4 pb-8 pt-6 sm:px-6 lg:px-10 lg:pt-8">{children}</main>
     </AuthProvider>
   );
 }

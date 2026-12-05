@@ -66,8 +66,8 @@ export function PasswordDialog({ onClose, forced }: { onClose: () => void; force
   );
 }
 
-/** Light ⇄ Black switch. `compact` shows only the icon (folded sidebar). */
-export function ThemeToggle({ compact, surface = "sidebar" }: { compact?: boolean; surface?: "sidebar" | "menu" }) {
+/** Light and dark theme switch shown in the account menu. */
+export function ThemeToggle() {
   const [dark, setDark] = useState(false);
   useEffect(() => { setDark(document.documentElement.getAttribute("data-theme") === "black"); }, []);
   function flip() {
@@ -78,24 +78,22 @@ export function ThemeToggle({ compact, surface = "sidebar" }: { compact?: boolea
   }
   return (
     <button role="switch" aria-checked={dark} aria-label="Dark mode" onClick={flip}
-      className={cn("flex w-full items-center gap-2.5 rounded px-3 py-2 text-[12.5px] font-medium transition-colors", surface === "menu" ? "text-foreground hover:bg-muted" : "text-chrome-muted hover:bg-chrome-foreground/5 hover:text-chrome-foreground", compact && "justify-center px-0")}>
+      className="flex w-full items-center gap-2.5 rounded px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted">
       {dark ? <Moon className="h-4 w-4 shrink-0" /> : <Sun className="h-4 w-4 shrink-0" />}
-      {!compact && <>
-        <span>Dark mode</span>
-        <span className={cn("relative ml-auto h-4 w-7 rounded-full border transition-colors", dark ? "border-gold bg-gold/30" : surface === "menu" ? "border-border" : "border-chrome-muted/50")}>
-          <span className={cn("absolute top-0.5 h-3 w-3 rounded-full transition-all", dark ? "left-3.5 bg-gold" : surface === "menu" ? "left-0.5 bg-muted-foreground" : "left-0.5 bg-chrome-muted")} />
-        </span>
-      </>}
+      <span>Dark mode</span>
+      <span className={cn("relative ml-auto h-4 w-7 rounded-full border transition-colors", dark ? "border-primary bg-primary/30" : "border-border")}>
+        <span className={cn("absolute top-0.5 h-3 w-3 rounded-full transition-all", dark ? "left-3.5 bg-primary" : "left-0.5 bg-muted-foreground")} />
+      </span>
     </button>
   );
 }
 
-/** Account popup that lives at the bottom of the sidebar and opens upward (beside the rail when folded). */
-export function UserMenu({ compact }: { compact?: boolean }) {
+/** Account and theme menu in the app header. */
+export function UserMenu({ placement = "below" }: { placement?: "above" | "below" }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false); const [pw, setPw] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  // Close on outside click or Escape. (No full-screen overlay: the sidebar is transformed, which would trap a fixed overlay inside it.)
+  // Close the account menu on outside click or Escape.
   useEffect(() => {
     if (!open) return;
     const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -107,19 +105,19 @@ export function UserMenu({ compact }: { compact?: boolean }) {
   return (
     <div className="relative" ref={box}>
       <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Account"
-        className={cn("flex w-full items-center gap-2.5 rounded px-3 py-2 text-left text-[12.5px] transition-colors hover:bg-chrome-foreground/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", compact && "justify-center px-0")}>
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-gold/70 text-[10px] font-semibold uppercase text-gold">{user.name.slice(0, 1)}</span>
-        {!compact && <span className="min-w-0"><span className="block truncate font-medium">{user.name}</span><span className="block truncate text-xs text-chrome-muted">{ROLE_LABEL[user.role]}</span></span>}
+        className="flex h-10 w-10 min-h-10 min-w-10 shrink-0 aspect-square items-center justify-center rounded-full border border-primary/70 bg-primary/10 p-0 text-sm font-semibold uppercase text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        title="Account">
+        {user.name.slice(0, 1)}
       </button>
       {open && (
         <>
-          <div role="menu" className={cn("absolute z-50 w-60 rounded-lg border bg-card p-1 text-foreground shadow-xl", compact ? "bottom-0 left-full ml-2" : "bottom-full left-0 mb-2")}>
+          <div role="menu" className={cn("absolute z-50 w-60 rounded-lg border bg-card p-1 text-foreground shadow-xl", placement === "below" ? "right-0 top-full mt-2" : "right-0 bottom-full mb-2")}>
             <div className="border-b px-3 py-2">
               <p className="truncate text-[12px] font-semibold">{user.name}</p>
               <p className="truncate text-xs text-muted-foreground">{user.email}</p>
               <Badge tone="info" className="mt-1.5">{ROLE_LABEL[user.role]}</Badge>
             </div>
-            <div role="none" className="border-b px-1 py-1"><ThemeToggle surface="menu" /></div>
+            <div role="none" className="border-b px-1 py-1"><ThemeToggle /></div>
             <button role="menuitem" onClick={() => { setOpen(false); setPw(true); }} className="flex w-full items-center gap-2 rounded px-3 py-2 text-[12px] hover:bg-muted"><KeyRound className="h-3.5 w-3.5" /> Change password</button>
             <button role="menuitem" onClick={logout} className="flex w-full items-center gap-2 rounded px-3 py-2 text-[12px] hover:bg-muted"><LogOut className="h-3.5 w-3.5" /> Sign out</button>
           </div>

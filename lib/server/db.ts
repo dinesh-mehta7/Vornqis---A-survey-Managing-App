@@ -222,7 +222,7 @@ export async function saveProject(input: Partial<Project> & { id: string }): Pro
     await prisma.project.create({ data: { ...data, ...(url ? { status: "Awarded" as const } : {}), ...panelPatch } });
     if (data.invited > 0) await addInvites(id, data.invited);
   }
-  if (existing) {
+  if (existing && data.invited > existing.invited) {
     const have = await prisma.respondent.count({ where: { pid: id, source: "invite" } });
     if (data.invited > have) await addInvites(id, data.invited - have);
   }
@@ -557,11 +557,12 @@ export async function snapshot(retries = 0): Promise<Snapshot> {
   return snap;
 }
 
-/** What one employee sees: surveys they may start (never the link itself) and their own attempts. Rebuilt on every push, so redirects show up live. */
+/** What one employee sees: available links, their own progress, and their salary. */
 export async function employeeView(userId: string): Promise<EmployeeView> {
-  const [open, mine] = await Promise.all([
+  const [open, mine, salary] = await Promise.all([
     prisma.project.findMany({ where: { approval: "APPROVED", status: "Live", surveyUrl: { not: "" } }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, bidLoi: true } }),
     prisma.respondent.findMany({ where: { userId }, include: { project: { select: { name: true } } } }),
+    prisma.employeeSalary.findUnique({ where: { userId }, select: { amount: true, frequency: true } }),
   ]);
   const last = (r: { endedAt: Date | null; openedAt: Date | null; invitedAt: Date | null }) => (r.endedAt ?? r.openedAt ?? r.invitedAt)?.getTime() ?? 0;
   mine.sort((a, b) => last(b) - last(a));
@@ -572,6 +573,7 @@ export async function employeeView(userId: string): Promise<EmployeeView> {
       pid: r.pid, name: r.project.name, rid: r.rid, status: r.status as RespondentStatus,
       invitedAt: r.invitedAt?.toISOString() ?? null, openedAt: r.openedAt?.toISOString() ?? null, endedAt: r.endedAt?.toISOString() ?? null, loi: r.loi,
     })),
+    salary: { amount: salary?.amount ?? 0, frequency: salary?.frequency ?? "Monthly" },
   };
 }
 
@@ -581,29 +583,18 @@ export async function snapshotFor(u: Pick<User, "id" | "role" | "projectIds">): 
     return { v: s.v, at: s.at, projects: [], stats: {}, activity: { all: s.activity.all.map((a) => ({ t: a.t, opened: 0, ended: 0 })) }, events: [], mine: await employeeView(u.id) }; // no panels
   }
   if (u.role === "admin") return s;
-  if (u.role === "manager") return s;
-  const ids = new Set(u.projectIds);
-  const filteredProjects = s.projects.filter((p) => ids.has(p.id)).map((p) => ({ ...p, surveyUrl: p.surveyUrl ? "hidden" : "", ridParam: "", panelId: null, redirectOverrides: null }));
-  const fStats: Snapshot["stats"] = {}, fActivity: Snapshot["activity"] = {};
-  const all = s.activity.all.map((a) => ({ t: a.t, opened: 0, ended: 0 }));
-  for (const p of filteredProjects) {
-    fStats[p.id] = s.stats[p.id]; fActivity[p.id] = s.activity[p.id];
-    s.activity[p.id].forEach((a, i) => { all[i].opened += a.opened; all[i].ended += a.ended; });
-  }
-  fActivity.all = all;
-  return { ...s, projects: filteredProjects, stats: fStats, activity: fActivity, events: s.events.filter((e) => ids.has(e.pid)), panels: undefined };
+  return s;
 }
 
 export async function listRespondents(pid: string, opts: { status?: string; q?: string; limit?: number }, who?: Pick<User, "role" | "projectIds">) {
-  if (who && (who.role === "employee" || (who.role === "client" && !who.projectIds.length))) return { total: 0, rows: [] as Respondent[] };
-  const showEmployee = !who || who.role === "admin" || who.role === "manager"; // companies never learn which employee took a survey
+  if (who?.role === "employee") return { total: 0, rows: [] as Respondent[] };
+  const showEmployee = !who || who.role === "admin" || who.role === "manager";
   const q = (opts.q ?? "").trim().toLowerCase();
   const whereStatus = !opts.status || opts.status === "all" ? undefined :
     opts.status === "opened" ? { not: "invited" as const } : opts.status as RespondentStatus;
   const rows = await prisma.respondent.findMany({
     where: {
       ...(pid !== "all" ? { pid } : { project: { approval: "APPROVED" as const } }),
-      ...(who?.role === "client" ? { pid: pid !== "all" ? pid : { in: who.projectIds } } : {}),
       ...(whereStatus ? { status: whereStatus } : {}),
       ...(q ? { rid: { contains: q, mode: "insensitive" as const } } : {}),
     },

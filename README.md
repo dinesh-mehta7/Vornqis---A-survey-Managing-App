@@ -2,37 +2,37 @@
 
 Fieldwork dashboard with **automatic live respondent monitoring** for market-research teams. Add a survey link to a project and SurveyHub records opens, not-opened, in-progress, completes, terminates, overquota, security flags and drop-offs on its own. Surveys stay on your external survey platform; SurveyHub tracks them.
 
-Multi-user (Admin, Manager, Company, Employee). Setting up a survey takes three steps and there is nothing to approve.
+Three roles: Admin, Manager, Employee. Add a survey in one screen; choose Awarded or Live. Its tracked link is generated automatically.
 
-## The survey flow (one shared callback, no approval)
+## The survey flow (per-project callback)
 
 ```
 YOU                                   COMPANY                          RESPONDENTS                 THIS SYSTEM
-1. Share the same callback ───▶ company sets it for every outcome
+1. Add the survey ────────────▶ SurveyHub assigns a project ID and creates its tracked link
 2.                                    sends its configured survey link ─▶ paste link; ID created,
                                                                             tracking starts
 3. Send the MAIN LINK  {base}/s/SH-101 ────────────────────────────▶ open it, fill the survey
                                       platform returns to /r ─────────────────────────────────▶ status updates live
 ```
 
-1. Share the one reusable callback from Dashboard → **New survey**. Every company can configure it once for all outcomes. Their platform replaces `[STATUS]` with `complete`, `terminate`, `overquota` or `security`, and `[RESP_ID]` with the respondent ID it receives from our main link. SurveyHub adds a project marker to this ID so the shared callback can route it without a `pid` parameter; the company must return it unchanged.
-2. Paste the company's configured **active survey link** in **New survey**. SurveyHub infers a name/company where possible, creates its internal project ID, asks for missing details such as completes needed, checks the link and starts tracking automatically.
-3. Send respondents the generated **main link** `{your address}/s/SH-101`. SurveyHub adds a respondent ID and project marker when they enter. The same callback resolves their project from that ID, so no project ID is needed in the company's redirect setup.
+1. After creating a survey, copy its **project redirects** from the survey setup. These include `pid=SH-101`, so callbacks still work when the company uses its own respondent IDs. For shared redirects without `pid`, the company must return the exact respondent ID from our tracked entry link, including its `SHARED.<project>.` marker.
+2. Paste the company's configured **active survey link** in **New survey**. SurveyHub infers a name/company where possible and creates its internal project ID and tracked link. Choose **Awarded** to keep it inactive, or **Live** to start immediately.
+3. Send respondents the generated **main link** `{your address}/s/SH-101`. SurveyHub adds a respondent ID and project marker when they enter. Project redirects also accept the company's own ID because they carry the project ID explicitly.
 
 If the company later sends a new link, press **Company sent a new link** in the same dialog.
 
-**Public address.** The URLs use `APP_URL` from the server's `.env` if set, otherwise the address you opened SurveyHub on. If that is `localhost` the dialog warns you, because the company's platform cannot reach it. Set `APP_URL=https://surveys.yourcompany.com` once and every URL is right.
+**Public address.** The URLs use `APP_URL` from the server's `.env` if set; on Vercel they use the production deployment address automatically. Otherwise they use the address you opened SurveyHub on. Never send a `localhost` URL to the company: their platform cannot reach your computer. Set `APP_URL=https://surveys.yourcompany.com` once or enter the public address in the survey setup before copying redirects.
 
 **Panels are optional.** If respondents come from a panel company that wants them sent back to its own URLs afterwards, see the next section. Without a panel, respondents see a thank-you page at the end.
 
-**Employees** (role *Employee*) still have **My surveys**: every Active survey appears there, with *Start survey* and live status per attempt.
+**Employees** see only their open survey links, completed/remaining counts, and their salary. The link opens through SurveyHub tracking and the result updates automatically.
 
 ## Panel companies and their redirect URLs
 
 A **panel company** sends its respondents to us and wants them back afterwards. Each panel gives us its own **Complete, Terminate and Quota Full** URLs (and optionally a Security URL). They are different for every panel, so they are stored **per panel**, once, and reused:
 
 ```
-PANEL  →  /s/SH-101?panel=acme&rid=[PID]  →  SURVEY PLATFORM  →  shared /r?status=[STATUS]&rid=...  →  PANEL's own Complete URL (+ ID)
+PANEL  →  /s/SH-101?panel=acme&rid=[PID]  →  SURVEY PLATFORM  →  /r?pid=SH-101&status=complete&rid=...  →  PANEL's own Complete URL (+ ID)
 ```
 
 1. **Panels** (admin / project manager): add the company and its redirect URL once. Most panels give just **one URL**: paste it, and we add the outcome as `status=complete|terminate|overquota|security` (or at `[STATUS]`). Separate Complete / Terminate / Quota Full URLs are optional, for panels that give different ones. A URL can contain `[PID]` (also `[RID]`, `{rid}`, `[RESP_ID]`) where the panel wants the respondent's ID; a URL without one gets the ID appended as `?<ID parameter>=<id>` (default `pid`, set per panel).
@@ -52,17 +52,13 @@ Rules worth knowing:
 
 ## Roles
 
-| | Administrator | Project manager | Company (client) | Employee |
-|---|:-:|:-:|:-:|:-:|
-| Create surveys, get redirect URLs, save the company's link | ✓ | ✓ | – | – |
-| Take active surveys, see own results | – | – | – | ✓ |
-| Dashboard, live monitor, export | all projects | all projects | **own surveys only** (read-only) | – |
-| See which employee took a survey | ✓ | ✓ | – | – |
-| See survey links and tracking setup | ✓ | ✓ | never | never |
-| Edit projects, panels, test traffic | ✓ | ✓ | – | – |
-| Delete projects, manage users, audit log, maintenance | ✓ | – | – | – |
+| Role | Access |
+|---|---|
+| Admin | All surveys, users, audit log, and maintenance |
+| Manager | Surveys, live monitoring, panels, and employee pay |
+| Employee | Survey links, own progress, and own salary |
 
-The company does not need an account: you give it the redirect URLs and it sends you a link. If you want it to watch its own results, create a *Company* account in **Admin → Users** and assign it the surveys.
+Survey providers do not need an account: give them the tracking redirect URLs and have them configure those in their survey platform.
 
 Permissions are enforced on the server for every request (`lib/roles.ts` is the one table); the interface just hides what you cannot do. Employees never receive the survey link in the browser: they are sent through the tracked entry link, which records the start and forwards them.
 
@@ -78,7 +74,9 @@ The Docker image generates the client during `npm run build`. The container does
 
 ### Upgrading an existing database
 
-The **draft-first flow** uses one enum value (`DRAFT`): run `prisma/upgrade-draft-flow.sql` on its own in the Supabase SQL editor, or `npx prisma db push`. Without it, "New survey" fails with an enum error. This version adds **no new tables or columns**.
+For existing databases, run `prisma/upgrade-three-roles.sql` once to convert old Company accounts to Employee and remove the old role. Then run `npx prisma db push` to sync the schema.
+
+The **draft-first flow** uses one enum value (`DRAFT`): run `prisma/upgrade-draft-flow.sql` on its own in the Supabase SQL editor, or `npx prisma db push`.
 
 Panel redirects add one table (`Panel`) and a `panelId` column on projects and respondents: run `prisma/upgrade-panel-redirects.sql` (safe to re-run) or `npx prisma db push`. Projects without a panel behave exactly as before.
 
@@ -177,7 +175,7 @@ Completes and terminates can only be known if the survey platform reports them, 
 | `/api/state`, `/api/stream` | signed in | Snapshot and live stream, filtered per account |
 | `/api/projects…` | role-based | Projects, respondents, links CSV, respondents CSV |
 | `POST /api/surveys` | admin, manager | Step 1: create a survey (returns its ID; the redirect URLs follow from it) |
-| `PATCH /api/surveys/:id` | admin, manager | Step 2: save the company's active link; the survey goes live |
+| `PATCH /api/surveys/:id` | admin, manager | Save or replace the company's active link |
 | `POST /api/surveys/:id/check` | admin, manager | Re-test that the saved link is reachable |
 | `GET /api/config` | signed in | Public address the redirect URLs are built from (`APP_URL`, else the request address) |
 | `POST /api/my/start` | employee | Start an active survey; returns the tracked entry path |

@@ -18,11 +18,11 @@ model User {
   name         String    @db.VarChar(80)
   email        String    @unique @db.VarChar(255)
   hash         String    // scrypt hash
-  role         Role      @default(client)
+  role         Role      @default(employee)
   active       Boolean   @default(true)
   mustChange   Boolean   @default(true)
   tokenVersion Int       @default(1)
-  projectIds   String[]  // array of project IDs this user can see (for clients)
+  projectIds   String[]  // retained for compatibility with older account records
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
 
@@ -79,12 +79,9 @@ model FinancialExpense {
   updatedAt     DateTime @updatedAt
 }
 
-// client   = the Company (survey provider): submits survey links for approval.
-// employee = a user of your own company who takes approved surveys.
 enum Role {
   admin
   manager
-  client
   employee
 }
 

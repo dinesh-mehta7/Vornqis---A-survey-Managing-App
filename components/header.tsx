@@ -2,7 +2,7 @@
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Activity, BellRing, LayoutDashboard, ListChecks, Menu, Network, PanelLeftClose, PanelLeftOpen, ShieldCheck, WalletCards, X, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, LayoutDashboard, ListChecks, Network, ShieldCheck, WalletCards, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
@@ -11,13 +11,11 @@ import { Button, Dialog } from "@/components/ui";
 import type { Role } from "@/lib/types";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
-/** Main items by role. Administrator follows Panels for admin users. */
 function navFor(role: Role): NavItem[] {
-  if (role === "employee") return [{ href: "/", label: "My surveys", icon: ListChecks }];
-  const base: NavItem[] = [{ href: "/", label: "Dashboard", icon: LayoutDashboard }, { href: "/monitor", label: "Live monitor", icon: Activity }];
-  if (role === "client") return base;
-  const management = [...base, { href: "/employees", label: "Money Track", icon: WalletCards }, { href: "/panels", label: "Panels", icon: Network }];
-  return role === "admin" ? [...management, { href: "/admin", label: "Administrator", icon: ShieldCheck }] : management;
+  if (role === "employee") return [{ href: "/", label: "My work", icon: ListChecks }];
+  const base: NavItem[] = [{ href: "/", label: "Surveys", icon: LayoutDashboard }, { href: "/monitor", label: "Monitor", icon: Activity }];
+  const management = [...base, { href: "/employees", label: "Pay", icon: WalletCards }, { href: "/panels", label: "Panels", icon: Network }];
+  return role === "admin" ? [...management, { href: "/admin", label: "Admin", icon: ShieldCheck }] : management;
 }
 
 function PaymentReminder({ role }: { role: Role }) {
@@ -33,8 +31,7 @@ function PaymentReminder({ role }: { role: Role }) {
   const token = due.length ? `${tomorrow}:${due.map((p) => p.id).sort().join(",")}` : "";
   useEffect(() => {
     if (!token) { setOpen(false); return; }
-    try { setOpen(localStorage.getItem("vornqis.payment-reminder.dismissed") !== token); }
-    catch { setOpen(true); }
+    try { setOpen(localStorage.getItem("vornqis.payment-reminder.dismissed") !== token); } catch { setOpen(true); }
   }, [token]);
   const close = () => {
     try { if (token) localStorage.setItem("vornqis.payment-reminder.dismissed", token); } catch { /* storage may be disabled */ }
@@ -42,8 +39,8 @@ function PaymentReminder({ role }: { role: Role }) {
   };
   return <Dialog open={open} onClose={close} title="Payment due tomorrow">
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">These pending project payments are expected tomorrow, {tomorrow}.</p>
-      <div className="max-h-72 space-y-2 overflow-y-auto">{due.map((p) => <div key={p.id} className="flex items-center justify-between gap-4 rounded border bg-muted/30 px-3 py-2.5">
+      <p className="text-sm text-muted-foreground">Pending project payments due tomorrow, {tomorrow}.</p>
+      <div className="max-h-72 space-y-2 overflow-y-auto">{due.map((p) => <div key={p.id} className="flex items-center justify-between gap-4 rounded-md border bg-muted/30 px-3 py-2.5">
         <div className="min-w-0"><p className="font-mono text-xs text-primary">{p.id}</p><p className="truncate text-sm font-medium">{p.name}</p><p className="text-xs text-muted-foreground">{p.client}</p></div>
         <span className="shrink-0 text-sm font-semibold tabular">₹{(p.paymentAmount ?? 0).toLocaleString("en-IN")}</span>
       </div>)}</div>
@@ -52,67 +49,45 @@ function PaymentReminder({ role }: { role: Role }) {
   </Dialog>;
 }
 
-export function MobileMenuButton({ onClick }: { onClick: () => void }) {
-  return <button onClick={onClick} aria-label="Open menu" className="fixed left-3 top-3 z-30 rounded border bg-card p-2 shadow-sm hover:bg-muted lg:hidden"><Menu className="h-4 w-4" /></button>;
-}
-
-export function Sidebar({ open, onClose, folded, onToggleFold }: { open: boolean; onClose: () => void; folded: boolean; onToggleFold: () => void }) {
+export function TopNavigation() {
   const path = usePathname();
   const router = useRouter();
-  const { connected } = useStore();
   const { user } = useAuth();
-  // Folded rail (desktop only): icons alone. No labels, no tooltips, no status text, so it gives nothing away at a glance.
-  const rail = folded;
-  const warmRoute = (href: string) => {
-    router.prefetch(href);
-  };
-  const item = (n: NavItem) => {
-    const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
-    const Icon = n.icon;
-    return (
-      // Prefetch sidebar routes automatically and warm them again on hover/focus for an immediate transition.
-      <Link key={n.href} href={n.href} prefetch={true} onClick={onClose} aria-current={active ? "page" : undefined} aria-label={n.label}
-        onMouseEnter={() => warmRoute(n.href)} onFocus={() => warmRoute(n.href)} onTouchStart={() => warmRoute(n.href)}
-        className={cn("relative flex items-center gap-2.5 rounded px-3 py-2 text-[12.5px] font-medium transition-colors", rail && "lg:justify-center lg:px-0",
-          active ? "bg-chrome-foreground/10 text-chrome-foreground" : "text-chrome-muted hover:bg-chrome-foreground/5 hover:text-chrome-foreground")}>
-        {active && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-gold" />}
-        <Icon className={cn("h-4 w-4 shrink-0", active && "text-gold")} />
-        <span className={cn(rail && "lg:hidden")}>{n.label}</span>
-      </Link>
-    );
-  };
-  return (
-    <>
-      <PaymentReminder role={user.role} />
-      {open && <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={onClose} />}
-      <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-56 flex-col border-r border-chrome-border bg-chrome text-chrome-foreground transition-[transform,width] duration-200 lg:translate-x-0", rail && "lg:w-14 lg:border-r-0", open ? "translate-x-0" : "-translate-x-full")}>
-        {rail && <button onClick={onToggleFold} aria-label="Expand sidebar" aria-expanded={false} title="Expand sidebar"
-          className="hidden h-14 w-full shrink-0 items-center justify-center text-chrome-muted hover:bg-chrome-foreground/5 hover:text-chrome-foreground lg:flex">
-          <PanelLeftOpen className="h-4 w-4" />
-        </button>}
-        <div className={cn("flex min-h-0 flex-1 flex-col", rail && "lg:hidden")}>
-          <div className="flex h-14 items-center justify-between px-5">
-            <Link href="/" onClick={onClose} aria-label="VORNQIS home" className="flex items-center gap-2.5">
-              <span className="flex h-8 w-9 shrink-0 items-center justify-center rounded-[4px] bg-[#001b43]">
-                <Image src="/vornqis-mark.png" alt="" width={34} height={27} className="h-[27px] w-[34px] object-contain" priority />
-              </span>
-              <span className="text-[15px] font-semibold tracking-[0.12em]">VORNQIS</span>
-            </Link>
-            <span aria-label={connected ? "Live updates connected" : "Reconnecting"} title={connected ? "Live updates connected" : "Reconnecting"}
-              className={cn("ml-auto mr-2 h-2 w-2 shrink-0 rounded-full", connected ? "live-dot bg-st-complete" : "bg-st-dropped")} />
-            <button onClick={onToggleFold} aria-label="Fold sidebar" aria-expanded={true} title="Fold sidebar"
-              className="hidden h-7 w-6 shrink-0 items-center justify-center rounded text-chrome-muted hover:bg-chrome-foreground/5 hover:text-chrome-foreground lg:flex">
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
-            <button onClick={onClose} aria-label="Close menu" className="rounded p-1 text-chrome-muted hover:text-chrome-foreground lg:hidden"><X className="h-4 w-4" /></button>
-          </div>
-          <div className="mx-5 h-px bg-gradient-to-r from-gold/60 via-gold/20 to-transparent" />
-          <nav className="flex-1 space-y-0.5 px-3 py-4" aria-label="Main">{navFor(user.role).map(item)}</nav>
-          <div className="space-y-0.5 border-t border-chrome-border px-3 py-3">
-            <UserMenu />
-          </div>
-        </div>
-      </aside>
-    </>
-  );
+  const { projects } = useStore();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id); }, []);
+  const paymentDueSoon = useMemo(() => {
+    if (user.role !== "admin" && user.role !== "manager") return false;
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    const cutoff = new Date(today);
+    cutoff.setDate(cutoff.getDate() + 2);
+    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const cutoffKey = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, "0")}-${String(cutoff.getDate()).padStart(2, "0")}`;
+    return projects.some((p) => p.paymentStatus === "Pending" && (p.paymentAmount ?? 0) > 0 && !!p.expectedPaymentDate && p.expectedPaymentDate <= cutoffKey);
+  }, [now, projects, user.role]);
+  return <>
+    <PaymentReminder role={user.role} />
+    <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur">
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6 lg:flex-nowrap lg:px-10">
+        <Link href="/" aria-label="VORNQIS home" className="flex shrink-0 items-center gap-2.5">
+          <span className="flex h-8 w-9 items-center justify-center rounded-lg bg-primary"><Image src="/vornqis-mark.png" alt="" width={34} height={27} className="h-[27px] w-[34px] object-contain" priority /></span>
+          <span className="text-sm font-bold tracking-[0.1em]">VORNQIS</span>
+        </Link>
+        <nav className="order-3 flex w-full min-w-0 gap-1 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:flex-1 lg:justify-center" aria-label="Main">
+          {navFor(user.role).map(({ href, label, icon: Icon }) => {
+            const active = href === "/" ? path === "/" : path.startsWith(href);
+            return <Link key={href} href={href} prefetch onMouseEnter={() => router.prefetch(href)} onFocus={() => router.prefetch(href)} aria-current={active ? "page" : undefined} aria-label={label === "Pay" && paymentDueSoon ? "Pay, payment due within two days" : undefined}
+              className={cn("inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md px-3 text-xs font-medium transition-colors", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+              <span className="relative inline-flex">
+                <Icon className="h-4 w-4" />
+                {label === "Pay" && paymentDueSoon && <span aria-label="Payment due within two days" title="Payment due within two days" className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-card bg-destructive" />}
+              </span><span>{label}</span>
+            </Link>;
+          })}
+        </nav>
+        <div className="ml-auto lg:order-3"><UserMenu placement="below" /></div>
+      </div>
+    </header>
+  </>;
 }

@@ -15,10 +15,10 @@ export const tip = {
   itemStyle: { color: "hsl(var(--foreground))" },
 };
 
-function ChartCard({ title, hint, action, empty, children }: { title: string; hint: string; action?: ReactNode; empty: boolean; children: ReactNode }) {
+function ChartCard({ title, action, empty, children }: { title: string; action?: ReactNode; empty: boolean; children: ReactNode }) {
   return (
     <Card>
-      <CardHeader title={title} hint={hint} action={action} />
+      <CardHeader title={title} action={action} />
       <div className="h-72 p-3">
         {empty ? <div className="flex h-full items-center justify-center text-sm text-muted-foreground">No projects to chart.</div> : children}
       </div>
@@ -34,7 +34,7 @@ export function DispositionChart({ list, mode, onMode }: { list: Project[]; mode
     return row;
   });
   return (
-    <ChartCard title="Dispositions by project" hint="Where every click ended up" empty={!list.length}
+    <ChartCard title="Outcomes by project" empty={!list.length}
       action={<Segmented label="Chart scale" value={mode} onChange={onMode} options={[{ value: "count", label: "Counts" }, { value: "percent", label: "100% share" }]} />}>
       <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={1}>
         <BarChart data={data} margin={{ left: -8, right: 8 }}>
@@ -53,7 +53,7 @@ export function DispositionChart({ list, mode, onMode }: { list: Project[]; mode
 export function IrLoiChart({ list, formula }: { list: Project[]; formula: IrFormula }) {
   const data = list.map((p) => ({ id: p.id, ir: +irOf(p, formula).toFixed(1), loi: p.capturedLoi, bid: p.bidLoi }));
   return (
-    <ChartCard title="Incidence rate and LOI" hint="Feasibility and interview length per project" empty={!list.length}>
+    <ChartCard title="Incidence rate and LOI" empty={!list.length}>
       <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={1}>
         <ComposedChart data={data} margin={{ left: -8, right: -8 }}>
           <CartesianGrid vertical={false} stroke={grid} />

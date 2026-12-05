@@ -7,7 +7,7 @@ import type { Notice } from "@/lib/types";
 
 // ── Buttons & fields ──
 const btn = {
-  base: "ui-button inline-flex items-center justify-center gap-1.5 rounded text-[12px] font-medium transition-all duration-200 ease-out hover:-translate-y-px hover:shadow-sm active:translate-y-0 active:scale-[.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none",
+  base: "ui-button inline-flex items-center justify-center gap-1.5 rounded-md text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
   variant: {
     primary: "bg-primary text-primary-foreground hover:bg-primary/90",
     outline: "border bg-card hover:bg-muted",

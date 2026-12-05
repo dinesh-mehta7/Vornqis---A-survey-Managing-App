@@ -1,17 +1,14 @@
 "use client";
-// One dialog for the whole setup flow, top to bottom:
-//   (new)  Copy the four fixed redirects, then enter the company's survey link
-//   1  The company's active link      save it: the project becomes Awarded without accepting traffic
-//   2  Start survey                   explicitly switch the project to Live, then share its main link
-import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Circle, RefreshCw } from "lucide-react";
+// One screen to add a survey, choose its initial state, then show its tracked respondent link.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, Circle, ExternalLink, RefreshCw } from "lucide-react";
 import { Button, Dialog, Field, Input, Select } from "@/components/ui";
-import { BaseUrlField, Code, CopyRedirectsButton, UrlRow, useBaseUrl } from "@/components/links";
+import { BaseUrlField, CopyRedirectsButton, UrlRow, useBaseUrl } from "@/components/links";
 import { DISPOSITIONS } from "@/lib/metrics";
-import { entryTemplate, mainLink, PANEL_OUTCOMES, panelHasUrl, panelOutcomeRedirect, RESP_ID, suggestSurveyDetails, validSurveyUrl, type OutcomeKey } from "@/lib/links";
-import { api, testRedirect, usePanels, useStore } from "@/lib/store";
+import { mainLink, PANEL_OUTCOMES, panelHasUrl, panelOutcomeRedirect, suggestSurveyDetails, validSurveyUrl, type OutcomeKey } from "@/lib/links";
+import { api, testRedirect, upsertProject, usePanels, useStore } from "@/lib/store";
 import { useNow } from "@/lib/hooks";
-import type { RedirectResult } from "@/lib/types";
+import type { Project, RedirectResult } from "@/lib/types";
 import { cn, timeAgo } from "@/lib/utils";
 
 interface LinkCheckInfo { at: string; ok: boolean; note: string }
@@ -36,12 +33,44 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   const b = useBaseUrl();
   const now = useNow(5000);
   const [pid, setPid] = useState<string | undefined>(start);
-  const [createStage, setCreateStage] = useState<"link" | "details">("link");
   const [intakeUrl, setIntakeUrl] = useState("");
+  const [newStatus, setNewStatus] = useState<"Awarded" | "Live">("Awarded");
   const [suggestedName, setSuggestedName] = useState("");
   const [suggestedClient, setSuggestedClient] = useState("");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [clientEdited, setClientEdited] = useState(false);
+  const [formStage, setFormStage] = useState<1 | 2>(1);
+  const wizardRef = useRef<HTMLDivElement>(null);
+  const [wizardHeight, setWizardHeight] = useState<number>();
   const project = projects.find((p) => p.id === pid);
   const stats = pid ? snapshot?.stats[pid] : undefined;
+
+  function updateIntakeUrl(value: string) {
+    setIntakeUrl(value);
+    setErr({});
+    if (!validSurveyUrl(value)) return;
+    const hints = suggestSurveyDetails(value);
+    if (!nameEdited && hints.name) setSuggestedName(hints.name);
+    if (!clientEdited && hints.client) setSuggestedClient(hints.client);
+  }
+
+  useEffect(() => {
+    if (!validSurveyUrl(intakeUrl)) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const r = await api("/api/surveys/inspect", "POST", { url: intakeUrl });
+      if (active && r.ok && !nameEdited && typeof r.details?.title === "string" && r.details.title.trim()) {
+        setSuggestedName(r.details.title.trim());
+      }
+    }, 650);
+    return () => { active = false; clearTimeout(timer); };
+  }, [intakeUrl, nameEdited]);
+
+  useLayoutEffect(() => {
+    const pane = wizardRef.current?.querySelector<HTMLElement>(`[data-wizard-stage="${formStage}"]`);
+    if (pane) setWizardHeight(pane.scrollHeight);
+    wizardRef.current?.closest<HTMLElement>(".ui-dialog-panel")?.scrollTo({ top: 0 });
+  }, [formStage]);
 
   // create form
   const [busy, setBusy] = useState(false);
@@ -62,31 +91,38 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   const running = linkSaved && project?.status === "Live";
   const editingLink = !!project && (!linkSaved || changing);
 
-  function continueCreate(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!validSurveyUrl(intakeUrl)) return setErr({ surveyUrl: "Paste a valid http(s) survey link" });
-    const hints = suggestSurveyDetails(intakeUrl);
-    setSuggestedName(hints.name);
-    setSuggestedClient(hints.client);
-    setErr({});
-    setCreateStage("details");
-  }
-
   async function create(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const text = (k: string) => String(f.get(k) ?? "").trim();
     const errors: Record<string, string> = {};
-    if (text("name").length < 3) errors.name = "Please enter a survey name";
-    if (text("client").length < 2) errors.client = "Please enter the company name";
+    if (!validSurveyUrl(intakeUrl)) errors.surveyUrl = "Paste a valid http(s) survey link";
+    if (text("name").length < 3) errors.name = "Enter a survey name";
+    if (text("client").length < 2) errors.client = "Enter a company name";
     if (!(Math.floor(Number(f.get("target"))) >= 1)) errors.target = "At least 1";
     setErr(errors);
     if (Object.keys(errors).length) return;
     setBusy(true);
-    const r = await api("/api/surveys", "POST", { name: text("name"), client: text("client"), surveyUrl: intakeUrl, target: Number(f.get("target")), bidLoi: Number(f.get("bidLoi")) || 0, estIr: Number(f.get("estIr")) || 0 });
+    const r = await api("/api/surveys", "POST", { name: text("name"), client: text("client"), surveyUrl: intakeUrl, status: newStatus, target: Number(f.get("target")), bidLoi: Number(f.get("bidLoi")) || 0, estIr: Number(f.get("estIr")) || 0 });
     setBusy(false);
     if (!r.ok) return setErr({ form: String(r.error ?? "Could not create the survey.") });
+    if (r.project) upsertProject(r.project as Project);
     setPid(String(r.id));
+  }
+
+  async function continueSetup() {
+    if (!validSurveyUrl(intakeUrl)) {
+      setErr({ surveyUrl: "Paste a valid http(s) survey link" });
+      return;
+    }
+    setErr({}); setBusy(true);
+    const r = await api("/api/surveys/inspect", "POST", { url: intakeUrl });
+    setBusy(false);
+    if (r.ok) {
+      const details = r.details as { title?: string; description?: string } | undefined;
+      if (!nameEdited && details?.title?.trim()) setSuggestedName(details.title.trim());
+      setFormStage(2);
+    } else setErr({ surveyUrl: String(r.error ?? "Could not inspect this link.") });
   }
 
   async function saveLink() {
@@ -97,17 +133,26 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
     setBusy(false);
     if (!r.ok) return setErr({ link: String(r.error ?? "Could not save the link.") });
     const c = r.check as LinkCheckInfo;
+    if (project) upsertProject({ ...project, surveyUrl: link.trim(), ridParam: String(r.ridParam ?? project.ridParam), approval: "APPROVED", status: project.surveyUrl ? project.status : "Awarded" });
     setCheck(c); setChanging(false); setLink("");
-    onResult({ code: "ok", tone: c.ok ? "success" : "warning", title: `${pid} awarded`, body: c.ok ? "Company link saved and checked. Start the survey when you are ready to field." : `Link saved and checked, but: ${c.note}. Start fieldwork when you are ready.` });
+    const checking = c.note.toLowerCase().includes("running in the background");
+    onResult({ code: "ok", tone: c.ok ? "success" : "warning", title: `${pid} awarded`, body: checking ? "Company link saved. Its reachability check is continuing in the background. Start the survey when you are ready to field." : c.ok ? "Company link saved and checked. Start the survey when you are ready to field." : `Link saved and checked, but: ${c.note}. Start fieldwork when you are ready.` });
   }
 
   async function startFieldwork() {
-    if (!pid) return;
+    if (!pid || !project) return;
+    setErr({});
     setBusy(true);
-    const r = await api(`/api/surveys/${encodeURIComponent(pid)}/start`, "POST");
-    setBusy(false);
-    if (!r.ok) return setErr({ form: String(r.error ?? "Could not start the survey.") });
-    onResult({ code: "ok", tone: "success", title: `${pid} is live`, body: "Fieldwork started. The respondent link is now active." });
+    try {
+      const r = await api(`/api/surveys/${encodeURIComponent(pid)}/start`, "POST");
+      if (!r.ok) return setErr({ form: String(r.error ?? "Could not start the survey.") });
+      upsertProject({ ...project, status: "Live" });
+      onResult({ code: "ok", tone: "success", title: `${pid} is live`, body: "Fieldwork started. The respondent link is now active." });
+    } catch {
+      setErr({ form: "Could not make this survey live. Check your connection and try again." });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function recheck() {
@@ -128,34 +173,53 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   if (!pid) {
     return (
       <Dialog open onClose={onClose} title="Add a survey link">
-        {createStage === "link" ? (
-          <form onSubmit={continueCreate} className="space-y-4" noValidate>
-            <div className="flex items-center justify-between gap-3">
-              <p className="min-w-0 text-xs text-muted-foreground">Paste the company’s survey link to look up the available survey details.</p>
-              <CopyRedirectsButton base={b.base} />
-            </div>
-            <Field label="Company survey link" error={err.surveyUrl}><Input value={intakeUrl} onChange={(e) => { setIntakeUrl(e.target.value); setErr({}); }} placeholder="https://survey.client.com/s/abc123" autoFocus inputMode="url" /></Field>
-            <div className="flex justify-end gap-2 border-t pt-4">
-              <Button variant="outline" onClick={onClose}>Cancel</Button>
-              <Button type="submit">Continue</Button>
-            </div>
-          </form>
-        ) : (
-          <form onSubmit={create} className="space-y-4" noValidate>
-            <p className="text-xs text-muted-foreground">Check and edit the details found from the link, then save the survey.</p>
-            <Field label="Company survey link"><Input value={intakeUrl} onChange={(e) => setIntakeUrl(e.target.value)} inputMode="url" /></Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={suggestedName ? "Survey name · found from link" : "Survey name"} error={err.name}><Input name="name" value={suggestedName} onChange={(e) => setSuggestedName(e.target.value)} placeholder="Survey name" autoFocus /></Field>
-              <Field label={suggestedClient ? "Company · found from link" : "Company name"} error={err.client}><Input name="client" value={suggestedClient} onChange={(e) => setSuggestedClient(e.target.value)} placeholder="Company name" /></Field>
-            </div>
-            <Field label="Completes needed" error={err.target}><Input name="target" type="number" min={1} placeholder="Required" /></Field>
-            {err.form && <p className="text-xs text-destructive">{err.form}</p>}
-            <div className="flex justify-end gap-2 border-t pt-4">
-              <Button variant="outline" onClick={onClose}>Cancel</Button>
-              <Button type="submit" disabled={busy}>{busy ? "Saving survey…" : "Save survey"}</Button>
-            </div>
-          </form>
-        )}
+        <form onSubmit={(e) => { if (formStage === 1) { e.preventDefault(); void continueSetup(); } else void create(e); }} noValidate>
+          {busy && formStage === 2 && <div className="loading-line-dialog" role="progressbar" aria-label="Creating survey" />}
+          <div ref={wizardRef} className="wizard-viewport" style={{ height: wizardHeight ? `${wizardHeight}px` : undefined }}>
+            <section data-wizard-stage="1" aria-hidden={formStage !== 1} inert={formStage !== 1} className={cn("wizard-pane space-y-4", formStage === 1 ? "wizard-pane-active" : "wizard-pane-left")}>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">Start with the company survey link.</p>
+                <span className="shrink-0 text-[10px] font-medium tracking-wide text-muted-foreground">1 / 2</span>
+              </div>
+              <Field label="Company survey link" error={err.surveyUrl}>
+                <Input value={intakeUrl} onChange={(e) => updateIntakeUrl(e.target.value)} placeholder="https://survey.client.com/s/abc123" inputMode="url" />
+              </Field>
+              {err.form && <p className="text-xs text-destructive">{err.form}</p>}
+              <div className="flex justify-end gap-2 border-t pt-4">
+                <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+                <Button type="button" disabled={busy} onClick={continueSetup}>
+                  {busy ? <>Fetching details<span className="fetching-dots" aria-hidden="true"><i /><i /><i /></span></> : "Continue"}
+                </Button>
+              </div>
+            </section>
+            <section data-wizard-stage="2" aria-hidden={formStage !== 2} inert={formStage !== 2} className={cn("wizard-pane space-y-4", formStage === 2 ? "wizard-pane-active" : "wizard-pane-right")}>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">Review the details we found and finish setup.</p>
+                <span className="shrink-0 text-[10px] font-medium tracking-wide text-muted-foreground">2 / 2</span>
+              </div>
+              <div className="rounded-md border bg-muted/40 px-3 py-2">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Company survey link</p>
+                <p className="truncate whitespace-nowrap font-mono text-[11px]" title={intakeUrl}>{intakeUrl}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Survey name" error={err.name}><Input name="name" value={suggestedName} onChange={(e) => { setNameEdited(true); setSuggestedName(e.target.value); }} placeholder="Survey name" /></Field>
+                <Field label="Company" error={err.client}><Input name="client" value={suggestedClient} onChange={(e) => { setClientEdited(true); setSuggestedClient(e.target.value); }} placeholder="Company name" /></Field>
+              </div>
+              <Field label="Completes needed" error={err.target}><Input name="target" type="number" min={1} defaultValue={1} /></Field>
+              <Field label="Link state"><Select value={newStatus} onChange={(e) => setNewStatus(e.target.value as "Awarded" | "Live")}>
+                <option value="Awarded">Awarded · not live</option>
+                <option value="Live">Live now</option>
+              </Select></Field>
+              {err.form && <p className="text-xs text-destructive">{err.form}</p>}
+              <div className="flex justify-between gap-2 border-t pt-4">
+                <Button type="button" variant="outline" onClick={() => setFormStage(1)}>Back</Button>
+                <Button type="submit" disabled={busy}>
+                  {busy ? <>Adding survey<span className="fetching-dots" aria-hidden="true"><i /><i /><i /></span></> : "Add survey"}
+                </Button>
+              </div>
+            </section>
+          </div>
+        </form>
       </Dialog>
     );
   }
@@ -168,20 +232,21 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
   return (
     <Dialog open onClose={onClose} title={`${project.id} · ${project.name}`} wide>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">{project.client} · {project.target.toLocaleString()} completes</p>
-          <span className={cn("inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-semibold", running ? "bg-st-complete/10 text-st-complete" : "bg-warning/15 text-warning")}>
-            <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-st-complete live-dot" : "bg-warning")} />{status}
-          </span>
-        </div>
-
         <BaseUrlField state={b} label="Public address (found automatically)" />
         {b.base && isLocal(b.base) && (
           <p className="flex gap-2 rounded border border-warning/40 bg-warning/10 p-2.5 text-xs text-warning">
             <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
-            These URLs point to {b.base}, which the company&apos;s survey platform cannot reach. Open VORNQIS on its public address, set <Code>APP_URL</Code> on the server, or type the public address above.
+            Localhost links cannot be opened by the company. Enter the public Vercel address here before copying redirects.
           </p>
         )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">{project.client} · {project.target.toLocaleString()} completes</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={cn("inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-semibold", running ? "bg-st-complete/10 text-st-complete" : "bg-warning/15 text-warning")}>
+              <span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-st-complete live-dot" : "bg-warning")} />{status}
+            </span>
+          </div>
+        </div>
 
         {/* 1 ── company's active link */}
         <Step n={1} done={linkSaved} active={!linkSaved} title="The company's active link">
@@ -205,10 +270,10 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
               <div className="rounded border bg-muted/40 px-3 py-2">
                 <p className="text-[10.5px] uppercase tracking-wider text-muted-foreground">Saved company link</p>
                 <p className="break-all font-mono text-[11px]">{project.surveyUrl}</p>
-                <p className="mt-1 text-[10.5px] text-muted-foreground">Respondent ID goes in as <Code>{/\[RID\]|\{rid\}/i.test(project.surveyUrl) ? "the [RID] placeholder" : `?${project.ridParam}=…`}</Code></p>
               </div>
               {check && <p className={cn("text-xs", check.ok ? "text-st-complete" : "text-warning")}>{check.ok ? "✓ " : "⚠ "}{check.note}</p>}
               <div className="flex gap-2">
+                {running && <a href={`/s/${encodeURIComponent(project.id)}`} target="_blank" rel="noreferrer" className="ui-button inline-flex h-7 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium hover:bg-muted"><ExternalLink className="h-3.5 w-3.5" />Open tracked survey</a>}
                 <Button size="sm" variant="outline" onClick={() => { setChanging(true); setLink(project.surveyUrl); setRidParam(""); }}>Company sent a new link</Button>
                 <Button size="sm" variant="outline" onClick={recheck} disabled={busy}><RefreshCw className="h-3.5 w-3.5" /> Check again</Button>
               </div>
@@ -217,21 +282,12 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
         </Step>
 
         {/* 2 ── main link + automatic updates */}
-        <Step n={2} done={running && total > 0} active={!!linkSaved} title="Start survey and share the main link">
-          {!linkSaved ? <p className="text-xs text-muted-foreground">The respondent link becomes available after the company&apos;s link is saved.</p> : !running ? (
-            <div className="space-y-3 rounded-lg border border-warning/30 bg-warning/5 p-4">
-              <p className="text-sm font-medium">This project is Awarded. Its link is saved, but respondents cannot enter until you start fieldwork.</p>
-              {err.form && <p className="text-xs text-destructive">{err.form}</p>}
-              <Button onClick={startFieldwork} disabled={busy}>{busy ? "Starting…" : "Start survey"}</Button>
-            </div>
-          ) : b.base && (
+        <Step n={2} done={running && total > 0} active={!!linkSaved} title="VORNQIS Punched Link">
+          {!linkSaved ? <p className="text-xs text-muted-foreground">The tracked link will appear when the company&apos;s URL is saved.</p> : b.base && (
             <>
-              <UrlRow label="Main link. Send this to respondents" url={mainLink(b.base, project.id)} />
-              <p className="text-xs text-muted-foreground">
-                Respondents open it and land on the company&apos;s survey. Each one gets an ID automatically and is tracked from that click.
-                To use your own IDs (for example from a panel), add <Code>?rid={RESP_ID}</Code>: <Code>{entryTemplate(b.base, project.id, panel?.slug)}</Code>
-              </p>
-
+              <p className="text-xs text-muted-foreground">Final link to share with respondents</p>
+              <UrlRow label={running ? "Ready to share" : "Not live yet"} url={mainLink(b.base, project.id)} />
+              {running ? <>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" aria-live="polite">
                 {[
                   { k: "Opened", v: stats?.opened ?? 0, c: "" }, { k: "In progress", v: stats?.inProgress ?? 0, c: "text-st-progress" },
@@ -271,12 +327,25 @@ export function SurveyDialog({ pid: start, onClose, onResult }: { pid?: string; 
                 </div>
               </details>
 
+              <details className="text-xs">
+                <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">Automatic outcome tracking setup</summary>
+                <div className="mt-2 space-y-2">
+                  <p className="text-muted-foreground">Add these redirects in the company&apos;s survey platform so completed, screened-out and quota-full responses update automatically.</p>
+                  <CopyRedirectsButton base={b.base} pid={project.id} disabled={isLocal(b.base)} label="Copy outcome redirects" />
+                </div>
+              </details>
+
               <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
                 <span className="text-xs text-muted-foreground">Test the whole loop yourself (test traffic is removable in Admin)</span>
                 <div className="flex flex-wrap gap-1.5">
                   {DISPOSITIONS.map((d) => <button key={d.key} onClick={() => simulate(d.param)} className={cn("rounded px-2.5 py-1 text-xs font-semibold hover:brightness-110", d.soft, d.text)}>+1 {d.singular}</button>)}
                 </div>
               </div>
+              </> : <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/5 p-4">
+                <span className="text-sm text-muted-foreground">Awarded · employees won&apos;t see this link until it goes live.</span>
+                {err.form && <p className="text-xs text-destructive">{err.form}</p>}
+                <Button onClick={startFieldwork} disabled={busy}>{busy ? <>Starting<span className="fetching-dots" aria-hidden="true"><i /><i /><i /></span></> : "Make live"}</Button>
+              </div>}
             </>
           )}
         </Step>

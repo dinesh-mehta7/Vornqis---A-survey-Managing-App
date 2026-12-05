@@ -1,5 +1,6 @@
 import { guard, json } from "@/lib/server/auth";
 import { audit } from "@/lib/server/users";
+import { notify } from "@/lib/server/db";
 import prisma from "@/lib/server/prisma";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,7 @@ export async function POST(req: Request) {
     if (!FREQUENCIES.includes(frequency as typeof FREQUENCIES[number])) return json({ ok: false, error: "Choose a valid salary frequency." }, 400);
     await prisma.employeeSalary.upsert({ where: { userId }, create: { userId, amount, frequency }, update: { amount, frequency } });
     await audit(g.user.email, "finance.salary", `${user.name} · ${amount} INR / ${frequency.toLowerCase()}`);
+    notify();
     return json({ ok: true });
   }
 

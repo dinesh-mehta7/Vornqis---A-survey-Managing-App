@@ -1,10 +1,10 @@
-// The quick-add flow saves its link as Awarded and generates all four outcome links without an online check.
-// startAwardedProject moves it to Live only after the operator explicitly starts fieldwork.
+// Quick-add lets the operator choose Awarded or Live. Awarded links stay inactive until explicitly started.
 // Projects edited through the separate setup flow can also use attachLink and runLinkCheck.
 // Survey platforms redirect to /r (or post to /api/hit); recordEnd() updates respondent status live.
 // Reads that feed the live stream are in db.ts; everything that changes setup state is here.
 import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { after } from "next/server";
 import { forgetProjects, notify } from "./db";
 import { checkLink, type LinkCheck } from "./linkcheck";
 import { audit } from "./users";
@@ -16,7 +16,7 @@ const rand = (n: number) => randomBytes(n).toString("base64url").replace(/[-_]/g
 type Ok<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
-interface SurveyInput { name?: unknown; client?: unknown; target?: unknown; bidLoi?: unknown; estIr?: unknown; surveyUrl?: unknown; ridParam?: unknown }
+interface SurveyInput { name?: unknown; client?: unknown; target?: unknown; bidLoi?: unknown; estIr?: unknown; surveyUrl?: unknown; ridParam?: unknown; status?: unknown }
 
 function parseBasics(input: SurveyInput): Ok<{ data: { name: string; client: string; target: number; bidLoi: number; estIr: number } }> {
   const name = String(input.name ?? "").trim();
@@ -39,9 +39,11 @@ async function nextProjectId(): Promise<string> {
 }
 
 // ── Step 1 ──────────────────────────────────────────────────────────────────────
-/** Creates a survey from the company's configured link as Awarded, without waiting for a reachability check. */
-export async function createSurvey(u: Pick<User, "email">, input: SurveyInput): Promise<Ok<{ id: string }>> {
+/** Creates a survey and its tracked respondent link, in the chosen Awarded or Live state. */
+export async function createSurvey(u: Pick<User, "email">, input: SurveyInput): Promise<Ok<{ id: string; ridParam: string }>> {
   const p = parseBasics(input); if (!p.ok) return p;
+  const status = String(input.status ?? "Awarded");
+  if (status !== "Awarded" && status !== "Live") return fail("Choose Awarded or Live.");
   const surveyUrl = String(input.surveyUrl ?? "").trim();
   if (!surveyUrl) return fail("Paste the company's survey link.");
   if (!validSurveyUrl(surveyUrl)) return fail("The survey link must be a full http(s) address without a username or password.");
@@ -52,13 +54,13 @@ export async function createSurvey(u: Pick<User, "email">, input: SurveyInput): 
     const id = await nextProjectId();
     try {
       await prisma.project.create({ data: {
-        id, ...p.data, status: "Awarded", approval: "APPROVED", surveyUrl,
+        id, ...p.data, status, approval: "APPROVED", surveyUrl,
         ridParam,
       } });
-      await audit(u.email, "survey.create", `${id} · ${p.data.name} · ${p.data.client}`);
+      after(() => audit(u.email, "survey.create", `${id} · ${p.data.name} · ${p.data.client}`).catch((error) => console.error("[surveyhub] survey create audit failed", error)));
       forgetProjects();
       notify();
-      return { ok: true, id };
+      return { ok: true, id, ridParam };
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") continue; // two requests raced for the same ID
       throw e;
@@ -93,16 +95,26 @@ export async function attachLink(u: Pick<User, "email">, id: string, input: Surv
   if (given && !/^[A-Za-z_][\w-]{0,31}$/.test(given)) return fail("The respondent ID parameter may use letters, numbers, dash and underscore only.");
   const ridParam = given || detectRidParam(surveyUrl);
 
-  const check = await checkWithin(surveyTarget({ surveyUrl, ridParam }, "SHLINKCHECK"));
   const at = new Date();
   await prisma.project.update({
     where: { id },
-    data: { surveyUrl, ridParam, approval: "APPROVED", ...(!cur.surveyUrl ? { status: "Awarded" as const } : {}), linkCheckedAt: at, linkCheckOk: check.ok, linkCheckNote: check.note },
+    data: { surveyUrl, ridParam, approval: "APPROVED", ...(!cur.surveyUrl ? { status: "Awarded" as const } : {}), linkCheckedAt: null, linkCheckOk: null, linkCheckNote: "Reachability check is running in the background." },
   });
-  await audit(u.email, cur.surveyUrl ? "survey.link.change" : "survey.link", `${id} · ${check.ok ? "reachable" : "check: " + check.note}`);
   forgetProjects();
   notify();
-  return { ok: true, approval: "APPROVED", ridParam, check: { at: at.toISOString(), ok: check.ok, note: check.note } };
+  const target = surveyTarget({ surveyUrl, ridParam }, "SHLINKCHECK");
+  after(() => audit(u.email, cur.surveyUrl ? "survey.link.change" : "survey.link", id).catch((error) => console.error("[surveyhub] survey link audit failed", error)));
+  after(async () => {
+    try {
+      const check = await checkWithin(target);
+      const updated = await prisma.project.updateMany({
+        where: { id, surveyUrl, ridParam },
+        data: { linkCheckedAt: new Date(), linkCheckOk: check.ok, linkCheckNote: check.note },
+      });
+      if (updated.count) { forgetProjects(); notify(); }
+    } catch (error) { console.error("[surveyhub] background survey link check failed", error); }
+  });
+  return { ok: true, approval: "APPROVED", ridParam, check: { at: at.toISOString(), ok: true, note: "Reachability check is running in the background." } };
 }
 
 /** Starts a project only after its external survey link has been saved. */
@@ -113,7 +125,7 @@ export async function startAwardedProject(u: Pick<User, "email">, id: string): P
   if (p.status === "Live") return { ok: true };
   if (p.status !== "Awarded" && p.status !== "Paused") return fail("Only an awarded or paused project can be started.");
   await prisma.project.update({ where: { id }, data: { status: "Live" } });
-  await audit(u.email, "survey.start", id);
+  after(() => audit(u.email, "survey.start", id).catch((e) => console.error("[surveyhub] survey start audit could not be recorded", e)));
   forgetProjects();
   notify();
   return { ok: true };

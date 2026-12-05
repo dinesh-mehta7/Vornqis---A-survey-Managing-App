@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button, Field, Input } from "@/components/ui";
-import { cleanBase, fixedOutcomeUrls, LOI_MIN, OUTCOMES, RESP_ID } from "@/lib/links";
+import { cleanBase, fixedOutcomeUrls, LOI_MIN, OUTCOMES, outcomeUrls, RESP_ID } from "@/lib/links";
 import { cn } from "@/lib/utils";
 
 export function CopyButton({ text, label = "Copy", disabled = false, className, variant = "outline" }: { text: string; label?: string; disabled?: boolean; className?: string; variant?: "primary" | "outline" | "ghost" | "danger" }) {
@@ -16,10 +16,10 @@ export function CopyButton({ text, label = "Copy", disabled = false, className, 
 }
 
 /** Copies all four shared redirects with their statuses already filled in. */
-export function CopyRedirectsButton({ base }: { base: string }) {
-  const urls = fixedOutcomeUrls(base);
+export function CopyRedirectsButton({ base, pid, label, disabled = false }: { base: string; pid?: string; label?: string; disabled?: boolean }) {
+  const urls = pid ? outcomeUrls(base, pid) : fixedOutcomeUrls(base);
   const text = OUTCOMES.map((o) => `${o.label}: ${urls[o.key]}`).join("\n");
-  return <CopyButton text={text} label="Copy redirects" disabled={!base} variant="primary" className="h-8 shrink-0 whitespace-nowrap px-3" />;
+  return <CopyButton text={text} label={label ?? (pid ? "Copy project redirects" : "Copy shared redirects")} disabled={!base || disabled} variant="primary" className="h-8 shrink-0 whitespace-nowrap px-3" />;
 }
 
 type Tone = { text: string; soft: string; dot: string };
@@ -38,13 +38,16 @@ export const Code = ({ children }: { children: React.ReactNode }) => <code class
 /** The public address of this system, found automatically: APP_URL from the server if set, otherwise the address in the browser bar.
  *  A value typed into the base-URL box is remembered and wins, so a person can still override it. */
 const BASE_KEY = "surveyhub.baseUrl";
+const isLocalAddress = (raw: string) => { try { const h = new URL(raw).hostname; return h === "localhost" || h === "127.0.0.1" || h === "::1" || h.endsWith(".local") || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h); } catch { return false; } };
 export function useBaseUrl() {
   const [raw, setRaw] = useState("");
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     let mine = ""; try { mine = localStorage.getItem(BASE_KEY) ?? ""; } catch { /* blocked */ }
-    if (mine) { setRaw(mine); setSaved(true); return; }
-    setRaw(window.location.origin);
+    const here = window.location.origin;
+    if (mine && (!isLocalAddress(mine) || isLocalAddress(here))) { setRaw(mine); setSaved(true); return; }
+    if (mine && isLocalAddress(mine) && !isLocalAddress(here)) { try { localStorage.removeItem(BASE_KEY); } catch { /* storage may be blocked */ } }
+    setRaw(here);
     fetch("/api/config", { cache: "no-store" }).then((r) => r.json()).then((c: { appUrl?: string }) => { if (c.appUrl) setRaw(c.appUrl); }).catch(() => { /* keep the browser address */ });
   }, []);
   function set(v: string) {
